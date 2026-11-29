@@ -30,7 +30,7 @@ class CongregationContext
         $name = $this->registry->get($module)?->name() ?? $module;
 
         if (! $user instanceof User) {
-            return Response::error('Sign in before using Congregation Manager tools.');
+            return Response::error('Sign in before using '.config('app.name').' tools.');
         }
 
         $team = $this->team($user);
