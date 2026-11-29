@@ -46,6 +46,7 @@ class ZoomRecordingsModule implements ModuleDefinition, ProvidesDashboard
         $schedule->call(fn () => app(MediaWorker::class)->failStalled())
             ->everyFifteenMinutes()
             ->description('Fail media worker steps that never reported back');
+        $schedule->command('zoom-recordings:check-storage')->hourly()->withoutOverlapping();
     }
 
     public function mcpTools(): array

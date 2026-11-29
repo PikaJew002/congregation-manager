@@ -7,6 +7,7 @@ use App\Models\Team;
 use App\Models\User;
 use App\Modules\ZoomRecordings\Jobs\UpdateManifest;
 use App\Modules\ZoomRecordings\Models\ZoomRecording;
+use App\Storage\CongregationStorage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -24,10 +25,10 @@ class DeleteAndArchiveTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        Storage::fake('r2-public');
         Storage::fake('files');
         $this->owner = User::factory()->create();
-        $this->team = Team::factory()->create();
+        $this->team = Team::factory()->withRecordingsStorage()->create();
+        CongregationStorage::fake($this->team);
         $this->team->members()->attach($this->owner, ['role' => TeamRole::Owner->value]);
     }
 
@@ -43,10 +44,10 @@ class DeleteAndArchiveTest extends TestCase
             ->assertRedirect();
 
         $this->assertModelMissing($gone);
-        $this->assertSame([], Storage::disk('r2-public')->allFiles('recordings/'.$gone->id));
+        $this->assertSame([], CongregationStorage::disk($this->team)->allFiles('recordings/'.$gone->id));
         $this->assertSame([], Storage::disk('files')->allFiles('recordings/'.$gone->id));
         $this->assertSame([$keep->id], $this->feedIds());
-        Storage::disk('r2-public')->assertExists('recordings/'.$keep->id.'/playlist.m3u8');
+        CongregationStorage::disk($this->team)->assertExists('recordings/'.$keep->id.'/playlist.m3u8');
         Storage::disk('files')->assertExists('recordings/'.$keep->id.'/source.mp4');
     }
 
@@ -105,7 +106,7 @@ class DeleteAndArchiveTest extends TestCase
 
         $this->assertNotNull($archive->fresh()->archived_at);
         $this->assertSame([$keep->id], $this->feedIds());
-        Storage::disk('r2-public')->assertExists('recordings/'.$archive->id.'/playlist.m3u8');
+        CongregationStorage::disk($this->team)->assertExists('recordings/'.$archive->id.'/playlist.m3u8');
         Storage::disk('files')->assertExists('recordings/'.$archive->id.'/source.mp4');
     }
 
@@ -200,7 +201,7 @@ class DeleteAndArchiveTest extends TestCase
     {
         $dir = $recording->directory();
         foreach (['playlist.m3u8', '360p/playlist.m3u8', '360p/segment_000.ts', 'poster.jpg', 'source.mp4'] as $file) {
-            Storage::disk('r2-public')->put($dir.'/'.$file, 'x');
+            CongregationStorage::disk($this->team)->put($dir.'/'.$file, 'x');
         }
         Storage::disk('files')->put($dir.'/source.mp4', 'x');
     }
@@ -210,6 +211,6 @@ class DeleteAndArchiveTest extends TestCase
      */
     private function feedIds(): array
     {
-        return array_column(json_decode(Storage::disk('r2-public')->get('recordings/recordings.json'), true)['recordings'], 'id');
+        return array_column(json_decode(CongregationStorage::disk($this->team)->get('recordings/recordings.json'), true)['recordings'], 'id');
     }
 }

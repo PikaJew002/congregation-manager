@@ -4,6 +4,7 @@ namespace App\Modules\ZoomRecordings\Actions;
 
 use App\Models\Team;
 use App\Modules\ZoomRecordings\Models\ZoomRecording;
+use App\Storage\CongregationStorage;
 
 /**
  * The Recordings card on the dashboard: the latest published recording, what
@@ -59,14 +60,19 @@ class RecordingsDashboard
                 ['label' => 'Processing', 'value' => (string) $processing, 'tone' => $processing > 0 ? 'warning' : 'muted'],
                 ['label' => 'Failed', 'value' => (string) $failed->count(), 'tone' => $failed->isNotEmpty() ? 'danger' : 'muted'],
             ],
-            'attention' => $failed->take(5)->map(fn (ZoomRecording $recording) => [
+            'attention' => collect(($storageProblem = CongregationStorage::problem($team)) === null ? [] : [[
+                'title' => 'Recordings storage is not ready',
+                'detail' => $storageProblem.' New recordings will not be processed until it is.',
+                'href' => route('teams.edit', $team->slug),
+                'tone' => 'danger',
+            ]])->concat($failed->take(5)->map(fn (ZoomRecording $recording) => [
                 'title' => 'Recording failed: '.$recording->serviceTitle(),
                 'detail' => $recording->failed_step
                     ? 'Stopped while '.(self::STEP_LABELS[$recording->failed_step] ?? $recording->failed_step).'. Retry it from Recordings.'
                     : 'Retry it from Recordings.',
                 'href' => $href,
                 'tone' => 'danger',
-            ])->values()->all(),
+            ]))->values()->all(),
             'activity' => $recordings()->latest('updated_at')->limit(5)->get()->map(fn (ZoomRecording $recording) => [
                 'at' => $recording->updated_at->toIso8601String(),
                 'title' => match (true) {

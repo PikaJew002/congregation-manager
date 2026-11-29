@@ -4,12 +4,15 @@ namespace App\Modules\ZoomRecordings\Actions;
 
 use App\Modules\ZoomRecordings\Jobs\UpdateManifest;
 use App\Modules\ZoomRecordings\Models\ZoomRecording;
+use App\Storage\CongregationStorage;
+use App\Storage\StorageNotReady;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Storage;
 use Throwable;
 
 /**
- * Sends recording steps to the Cloudflare media worker, one at a time.
+ * Sends recording steps to the Cloudflare media worker, one at a time. Each
+ * step carries a temporary credential for the congregation's own bucket that
+ * covers only this recording's folder; the worker holds no storage keys.
  *
  * Steps run in this order: download, one rendition per size the source is
  * tall enough for, poster. After the poster, Laravel writes the master
@@ -147,6 +150,18 @@ class MediaWorker
             'error' => null,
         ]);
 
+        try {
+            $storage = CongregationStorage::jobCredential(
+                $recording->team,
+                $recording->directory().'/',
+                (self::STALL_HOURS + 1) * 3600,
+            );
+        } catch (StorageNotReady $exception) {
+            $this->fail($recording, $step, $exception->getMessage());
+
+            return;
+        }
+
         $body = json_encode(array_filter([
             'recording_id' => $recording->id,
             'step' => $name,
@@ -154,6 +169,7 @@ class MediaWorker
             'directory' => $recording->directory(),
             'download_url' => $name === 'download' ? $recording->download_url : null,
             'download_token' => $name === 'download' ? $recording->download_token : null,
+            'storage' => $storage,
             'sent_at' => time(),
         ], fn ($value) => $value !== null), JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
 
@@ -194,7 +210,7 @@ class MediaWorker
             }
 
             $path = $recording->directory().'/playlist.m3u8';
-            Storage::disk('r2-public')->put($path, $master, [
+            CongregationStorage::disk($recording->team)->put($path, $master, [
                 'ContentType' => 'application/vnd.apple.mpegurl',
                 'CacheControl' => 'public, max-age=60',
             ]);

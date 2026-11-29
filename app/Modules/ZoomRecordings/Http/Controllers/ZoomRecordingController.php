@@ -9,6 +9,7 @@ use App\Modules\ZoomRecordings\Actions\DispatchRecordingPipeline;
 use App\Modules\ZoomRecordings\Actions\UpdateRecording;
 use App\Modules\ZoomRecordings\Models\ZoomRecording;
 use App\Modules\ZoomRecordings\Models\ZoomRecordingSetting;
+use App\Storage\CongregationStorage;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -20,7 +21,7 @@ class ZoomRecordingController extends Controller
     {
         return Inertia::render('zoom-recordings/Index', [
             'recordings' => ZoomRecording::query()->forTeam($current_team)->latest()->limit(100)->get(),
-            'publicBaseUrl' => ZoomRecordingSetting::forTeam($current_team)->public_base_url,
+            'publicBaseUrl' => $current_team->public_media_url,
             'timezone' => $current_team->localTimezone(),
             'defaultService' => ZoomRecording::DEFAULT_SERVICE,
         ]);
@@ -80,7 +81,9 @@ class ZoomRecordingController extends Controller
         return Inertia::render('zoom-recordings/Settings', [
             'settings' => [
                 'r2_prefix' => $settings->r2_prefix,
-                'public_base_url' => $settings->public_base_url,
+                'public_media_url' => $current_team->public_media_url,
+                'storage_problem' => CongregationStorage::problem($current_team),
+                'storage_settings_url' => route('teams.edit', $current_team->slug),
                 'preferred_recording_type' => $settings->preferred_recording_type,
                 'has_webhook_secret' => filled($settings->webhook_secret),
                 'webhook_url' => route('zoom-recordings.webhook', $current_team->uuid),
@@ -94,7 +97,6 @@ class ZoomRecordingController extends Controller
             'webhook_secret' => ['nullable', 'string'],
             'clear_webhook_secret' => ['sometimes', 'boolean'],
             'r2_prefix' => ['required', 'string', 'max:255'],
-            'public_base_url' => ['nullable', 'url'],
             'preferred_recording_type' => ['required', 'string', 'max:255'],
         ]);
 

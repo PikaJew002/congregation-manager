@@ -9,12 +9,12 @@ use App\Modules\ZoomRecordings\Actions\LookUpHebcal;
 use App\Modules\ZoomRecordings\Jobs\LookUpRecordingDate;
 use App\Modules\ZoomRecordings\Models\ZoomRecording;
 use App\Modules\ZoomRecordings\Models\ZoomRecordingSetting;
+use App\Storage\CongregationStorage;
 use App\Support\HebrewCalendar;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -29,9 +29,9 @@ class HebcalTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        Storage::fake('r2-public');
         $this->owner = User::factory()->create();
-        $this->team = Team::factory()->create();
+        $this->team = Team::factory()->withRecordingsStorage()->create();
+        CongregationStorage::fake($this->team);
         $this->team->members()->attach($this->owner, ['role' => TeamRole::Owner->value]);
     }
 
@@ -289,6 +289,6 @@ class HebcalTest extends TestCase
      */
     private function manifest(): array
     {
-        return json_decode(Storage::disk('r2-public')->get('recordings/recordings.json'), true)['recordings'];
+        return json_decode(CongregationStorage::disk($this->team)->get('recordings/recordings.json'), true)['recordings'];
     }
 }

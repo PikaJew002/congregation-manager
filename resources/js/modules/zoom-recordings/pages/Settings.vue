@@ -55,7 +55,6 @@ let form = useForm({
     webhook_secret: '',
     clear_webhook_secret: false,
     r2_prefix: props.settings.r2_prefix,
-    public_base_url: props.settings.public_base_url ?? '',
     preferred_recording_type: props.settings.preferred_recording_type,
 });
 
@@ -72,7 +71,7 @@ let typeOptions = computed(() =>
 );
 
 let manifestUrl = computed(() => {
-    const base = form.public_base_url.replace(/\/+$/, '');
+    const base = (props.settings.public_media_url ?? '').replace(/\/+$/, '');
     const prefix = form.r2_prefix.replace(/^\/+|\/+$/g, '');
 
     return base ? `${base}/${prefix}/recordings.json` : null;
@@ -195,29 +194,30 @@ const submit = () => {
                 <Heading
                     variant="small"
                     title="Publishing"
-                    description="Where the converted recordings and the website list are stored"
+                    description="Recordings are saved in the congregation's own bucket, set up in the congregation settings"
                 />
 
-                <div class="grid gap-6 sm:grid-cols-2">
-                    <div class="grid gap-2">
-                        <Label for="r2_prefix">Storage folder</Label>
-                        <Input
-                            id="r2_prefix"
-                            v-model="form.r2_prefix"
-                            required
-                        />
-                        <InputError :message="form.errors.r2_prefix" />
-                    </div>
+                <div
+                    v-if="settings.storage_problem"
+                    class="rounded-lg border p-4 text-sm"
+                >
+                    {{ settings.storage_problem }}
+                    Recordings are not processed until it is fixed.
+                    <a
+                        :href="settings.storage_settings_url"
+                        class="underline underline-offset-4"
+                        >Open congregation settings</a
+                    >
+                </div>
 
-                    <div class="grid gap-2">
-                        <Label for="public_base_url">Public base URL</Label>
-                        <Input
-                            id="public_base_url"
-                            v-model="form.public_base_url"
-                            type="url"
-                        />
-                        <InputError :message="form.errors.public_base_url" />
-                    </div>
+                <div class="grid gap-2 sm:max-w-sm">
+                    <Label for="r2_prefix">Storage folder</Label>
+                    <Input id="r2_prefix" v-model="form.r2_prefix" required />
+                    <p class="text-xs text-muted-foreground">
+                        The folder in the bucket that holds recordings and the
+                        website list.
+                    </p>
+                    <InputError :message="form.errors.r2_prefix" />
                 </div>
 
                 <p

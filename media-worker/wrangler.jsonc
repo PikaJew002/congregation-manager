@@ -7,11 +7,9 @@
     "workers_dev": true,
     "vars": {
         "CALLBACK_URL": "https://ourservicedeck.com/webhooks/media-worker",
-        "R2_ENDPOINT": "https://bef3de0781fc2ea0f6596f31a128d574.r2.cloudflarestorage.com",
-        "R2_FILES_BUCKET": "congregation-manager-files",
-        "R2_PUBLIC_BUCKET": "congregation-manager-recordings",
     },
-    // Secrets (wrangler secret put): MEDIA_WORKER_SECRET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY
+    // Secrets (wrangler secret put): MEDIA_WORKER_SECRET. Storage access comes
+    // with each job as a temporary credential for the congregation's bucket.
     "containers": [
         {
             "class_name": "MediaSmall",

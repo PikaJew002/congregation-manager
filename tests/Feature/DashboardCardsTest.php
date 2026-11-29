@@ -14,6 +14,7 @@ use App\Modules\ServiceSlides\Models\SlideTemplate;
 use App\Modules\ZoomRecordings\Models\ZoomRecording;
 use App\Support\Modules\ModuleAccess;
 use Carbon\CarbonImmutable;
+use Database\Factories\TeamFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -72,6 +73,7 @@ class DashboardCardsTest extends TestCase
 
     public function test_the_recordings_card_shows_the_latest_recording_and_failures(): void
     {
+        $this->team->forceFill(TeamFactory::recordingsStorageAttributes())->save();
         $this->recording('a', 'completed', '2026-11-14 15:00:00', ['speaker' => 'Rabbi Levi']);
         $this->recording('b', 'completed', '2026-11-21 15:00:00', ['speaker' => 'Rabbi Cohen', 'torah_portion' => 'Vayetzei']);
         $this->recording('c', 'transcoding', '2026-11-22 15:00:00');
@@ -86,6 +88,17 @@ class DashboardCardsTest extends TestCase
         $this->assertCount(1, $card['attention']);
         $this->assertSame('danger', $card['attention'][0]['tone']);
         $this->assertStringContainsString('downloading from Zoom', $card['attention'][0]['detail']);
+    }
+
+    public function test_the_recordings_card_warns_before_recordings_fail_for_lack_of_storage(): void
+    {
+        $this->recording('a', 'completed', '2026-11-14 15:00:00');
+
+        $card = $this->card('zoom-recordings');
+
+        $this->assertCount(1, $card['attention']);
+        $this->assertSame('Recordings storage is not ready', $card['attention'][0]['title']);
+        $this->assertSame(route('teams.edit', $this->team->slug), $card['attention'][0]['href']);
     }
 
     public function test_the_slides_card_shows_how_ready_the_next_service_is(): void

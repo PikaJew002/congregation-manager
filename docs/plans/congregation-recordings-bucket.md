@@ -81,7 +81,7 @@ The section walks through setup in order. Each step links to the right Cloudflar
 
 New `App\Storage\CongregationStorage`, outside the module so later modules can use it:
 
-- `disk(Team $team): Filesystem` builds an `s3` disk with `Storage::build()` from the team's columns. It throws `StorageNotReady` when the key is missing or the last check did not pass. Laravel uses it for the master playlist, `recordings.json`, deletes and the queue fallback.
+- `disk(Team $team): Filesystem` builds a named `s3` disk (`congregation-{id}`) from the team's columns, rebuilt when they change. It throws `StorageNotReady` when a field or the secret is missing. It does not require a passing check, so deleting or editing a recording still works if a later check fails. Starting a recording does require one (`DispatchRecordingPipeline`). Laravel uses it for the master playlist, `recordings.json`, deletes and the queue fallback. Tests swap it with `CongregationStorage::fake($team)`.
 - `jobCredential(Team $team, string $prefix, int $ttl): array` returns `endpoint`, `bucket`, `access_key_id`, `secret_access_key` and `session_token`, signed locally:
     - Claims: `bucket`, `actions`, `paths.prefixPaths = [$prefix]`, `sub` = account ID, `iss` = access key ID, `aud` = endpoint host, `iat`, `exp`.
     - Header `{"alg":"HS256","typ":"JWT"}`, signed with the parent secret.
@@ -152,7 +152,7 @@ After this, recordings need no platform storage or keys. The platform still has:
 
 Once no congregation's recordings are only in the platform's public bucket:
 
-- Remove the `r2-public` disk, `R2_BUCKET` and `R2_PUBLIC_URL` from `config/filesystems.php`, `.env.example` and the Laravel Cloud environment. `files` stops falling back to `R2_BUCKET`. `isPlatformPublicBucket` then compares against a saved copy of the old endpoint and bucket (a `platform_public_bucket` config value), so the cleanup guard keeps working.
+- Remove the `r2-public` disk, `R2_BUCKET` and `R2_PUBLIC_URL` from `config/filesystems.php`, `.env.example` and the Laravel Cloud environment. `files` no longer falls back to `R2_BUCKET` (done already). `isPlatformPublicBucket` compares against the `r2-public` disk, and the move and cleanup commands only touch that disk while it is configured, so removing it leaves nothing for the guard to protect.
 - In the adopted case, `congregation-manager-recordings` stays in the same Cloudflare account but is the congregation's bucket from then on. The platform key must not be able to reach it, so narrowing the key is required here, not just tidy.
 
 ## Tests
