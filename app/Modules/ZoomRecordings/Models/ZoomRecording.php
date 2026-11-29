@@ -29,6 +29,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $error
  * @property string|null $source_path
  * @property int|null $source_height
+ * @property array{id: string, key: string, bytes: int, part_size: int, parts: int}|null $upload
  * @property string|null $hls_path
  * @property Carbon|null $archived_at
  * @property list<array{at: string, message: string}>|null $log
@@ -58,6 +59,7 @@ class ZoomRecording extends Model
         'error',
         'source_path',
         'source_height',
+        'upload',
         'media_step',
         'hls_path',
         'archived_at',
@@ -68,6 +70,7 @@ class ZoomRecording extends Model
         'download_url',
         'download_token',
         'hebcal',
+        'upload',
     ];
 
     protected function casts(): array
@@ -78,6 +81,7 @@ class ZoomRecording extends Model
             'archived_at' => 'datetime',
             'log' => 'array',
             'hebcal' => 'array',
+            'upload' => 'array',
         ];
     }
 

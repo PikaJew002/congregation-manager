@@ -24,6 +24,8 @@ class ZoomRecordingController extends Controller
             'publicBaseUrl' => $current_team->public_media_url,
             'timezone' => $current_team->localTimezone(),
             'defaultService' => ZoomRecording::DEFAULT_SERVICE,
+            'uploadProblem' => CongregationStorage::uploadProblem($current_team),
+            'storageSettingsUrl' => route('teams.edit', $current_team->slug),
         ]);
     }
 

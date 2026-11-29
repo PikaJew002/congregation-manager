@@ -182,3 +182,13 @@ Before the worker change ships, run the container once against a real congregati
 3. The worker and container use the job credential and one bucket. Deploy the worker and Laravel together: an old worker ignores `storage` and keeps writing to the platform bucket, and a new worker refuses a job without it.
 4. The move and cleanup commands. Adopt `congregation-manager-recordings` for the existing congregation, run the move (it should copy nothing), check the website, then run the cleanup to delete the private MP4 copies.
 5. Remove the platform public bucket config, delete the worker's R2 secrets, and narrow the platform key to the files bucket.
+
+## Uploading an MP4 from the browser
+
+For when Zoom's webhook does not send a recording. **Upload recording** on the Recordings page takes an MP4 downloaded from Zoom.
+
+- The browser sends the file straight to the congregation's bucket as a multipart upload, in parts of at least 16 MiB, three at a time. Laravel Cloud does not document a request size limit or timeout, and it rate-limits per IP, so the file never passes through the app.
+- `RecordingUpload` starts the multipart upload with the congregation's key, presigns each `UploadPart` URL (valid two hours, signed again on a 403), completes it, and checks the object's size against what the browser said. The recording then joins the pipeline at `transcode`. The media worker's download step finds the MP4 already in the bucket and skips Zoom.
+- While parts are uploading, the recording's status is `receiving` and `upload` holds the multipart id, key, size and part size. Cancelling, a failed upload, or deleting the recording aborts the multipart upload. An upload with no progress for 24 hours is aborted and marked failed.
+- The browser has to `PUT` to the bucket's S3 endpoint and read each part's `ETag`, so the CORS rule allows `PUT` and the `Content-Type` header and exposes `ETag`. The storage check has an optional fifth step: a CORS preflight for `PUT` from the app's origin. Only uploads need it, so it never holds recordings back.
+- A Zoom file name such as `GMT20261121-153000_Recording.mp4` fills in the recording time in the congregation's time zone.

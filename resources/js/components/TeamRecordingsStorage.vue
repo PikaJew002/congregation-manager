@@ -28,6 +28,7 @@ export type StorageCheckStep = {
     label: string;
     passed: boolean | null;
     reason: string | null;
+    optional?: boolean;
 };
 
 const props = defineProps<{
@@ -306,10 +307,23 @@ const submit = () => {
                 class="space-y-1 rounded-lg border p-4"
             >
                 <div class="flex items-center justify-between gap-2">
-                    <span class="text-sm font-medium">{{ step.label }}</span>
+                    <span class="text-sm font-medium">
+                        {{ step.label }}
+                        <span
+                            v-if="step.optional"
+                            class="font-normal text-muted-foreground"
+                            >(optional)</span
+                        >
+                    </span>
                     <Badge
                         v-if="step.passed !== null"
-                        :variant="step.passed ? 'default' : 'destructive'"
+                        :variant="
+                            step.passed
+                                ? 'default'
+                                : step.optional
+                                  ? 'secondary'
+                                  : 'destructive'
+                        "
                     >
                         {{ step.passed ? 'Passing' : 'Not passing' }}
                     </Badge>
@@ -317,7 +331,12 @@ const submit = () => {
                 </div>
                 <p
                     v-if="step.passed === false && step.reason"
-                    class="text-xs text-destructive"
+                    class="text-xs"
+                    :class="
+                        step.optional
+                            ? 'text-muted-foreground'
+                            : 'text-destructive'
+                    "
                 >
                     {{ step.reason }}
                 </p>

@@ -5,6 +5,7 @@ namespace App\Modules\ZoomRecordings;
 use App\Models\Team;
 use App\Modules\ZoomRecordings\Actions\MediaWorker;
 use App\Modules\ZoomRecordings\Actions\RecordingsDashboard;
+use App\Modules\ZoomRecordings\Actions\RecordingUpload;
 use App\Modules\ZoomRecordings\Mcp\Tools\ArchiveRecording;
 use App\Modules\ZoomRecordings\Mcp\Tools\DeleteRecordingTool;
 use App\Modules\ZoomRecordings\Mcp\Tools\GetRecording;
@@ -47,6 +48,9 @@ class ZoomRecordingsModule implements ModuleDefinition, ProvidesDashboard
             ->everyFifteenMinutes()
             ->description('Fail media worker steps that never reported back');
         $schedule->command('zoom-recordings:check-storage')->hourly()->withoutOverlapping();
+        $schedule->call(fn () => app(RecordingUpload::class)->abandonStale())
+            ->hourly()
+            ->description('Abort browser uploads of recordings that stopped');
     }
 
     public function mcpTools(): array

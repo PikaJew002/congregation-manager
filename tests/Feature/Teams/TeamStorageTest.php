@@ -118,7 +118,7 @@ class TeamStorageTest extends TestCase
                 ->where('recordingsStorage.bucket', 'shul-media')
                 ->where('recordingsStorage.problem', null)
                 ->where('recordingsStorage.isPlatformBucket', false)
-                ->has('recordingsStorage.steps', 4)
+                ->has('recordingsStorage.steps', 5)
                 ->missing('recordingsStorage.secret'));
     }
 
@@ -151,7 +151,7 @@ class TeamStorageTest extends TestCase
             new Result([]),
         );
         CongregationStorage::fakeS3($handler);
-        Http::fake(['media.shul.example/*' => function ($request) use (&$written) {
+        Http::fake(['*.r2.cloudflarestorage.com/*' => Http::response('', 200, ['Access-Control-Allow-Origin' => '*', 'Access-Control-Allow-Methods' => 'GET, HEAD, PUT']), 'media.shul.example/*' => function ($request) use (&$written) {
             return $request->hasHeader('Range')
                 ? Http::response(substr($written, 0, 4), 206, ['Access-Control-Allow-Origin' => '*'])
                 : Http::response($written, 200, ['Access-Control-Allow-Origin' => '*']);

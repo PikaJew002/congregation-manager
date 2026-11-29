@@ -98,6 +98,7 @@ class TeamFactory extends Factory
                 ['key' => 'scoped', 'label' => 'Job credentials are limited to one folder', 'passed' => true, 'reason' => null],
                 ['key' => 'public', 'label' => 'Public address serves files', 'passed' => true, 'reason' => null],
                 ['key' => 'cors', 'label' => 'Browsers may play files from other sites (CORS)', 'passed' => true, 'reason' => null],
+                ['key' => 'uploads', 'label' => 'Recordings can be uploaded from this app', 'passed' => true, 'reason' => null, 'optional' => true],
             ]],
             'storage_checked_at' => now(),
         ];
