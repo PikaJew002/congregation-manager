@@ -3,11 +3,13 @@
 /*
  * Runs exactly one media step and writes a JSON result file.
  *
- *   download   Zoom MP4 -> private files bucket (multipart) and public bucket.
- *              Re-uses the private copy when it already exists, so a retry does
- *              not need a live Zoom token.
- *   rendition  private MP4 -> one HLS rendition (360p, 480p, 720p, or 1080p) -> public.
- *   poster     private MP4 -> poster.jpg -> public.
+ *   download   Zoom MP4 -> the congregation's bucket (multipart). Re-uses the
+ *              copy already there, so a retry does not need a live Zoom token.
+ *   rendition  that MP4 -> one HLS rendition (360p, 480p, 720p, or 1080p) -> bucket.
+ *   poster     that MP4 -> poster.jpg -> bucket.
+ *
+ * The job's `storage` is a temporary credential Laravel signed for this
+ * recording's folder only. It cannot delete or list.
  *
  * Usage: php job.php <job.json> <result.json>
  */
@@ -50,24 +52,23 @@ function run(array $job, string $work): array
         throw new RuntimeException('Job is missing the recording directory.');
     }
 
-    $s3 = s3();
-    $private = env('R2_FILES_BUCKET');
-    $public = env('R2_PUBLIC_BUCKET');
+    $storage = $job['storage'] ?? null;
+    if (! is_array($storage)) {
+        throw new RuntimeException('Job is missing its storage credential.');
+    }
+    $s3 = s3($storage);
+    $bucket = field($storage, 'bucket');
     $sourceKey = $directory.'/source.mp4';
     $source = $work.'/source.mp4';
 
     switch ($job['step'] ?? null) {
         case 'download':
-            if (objectSize($s3, $private, $sourceKey) !== null) {
-                log_line('Private source exists; reading it back instead of calling Zoom.');
-                $s3->getObject(['Bucket' => $private, 'Key' => $sourceKey, 'SaveAs' => $source]);
+            if (objectSize($s3, $bucket, $sourceKey) !== null) {
+                log_line('Source exists in the bucket; reading it back instead of calling Zoom.');
+                $s3->getObject(['Bucket' => $bucket, 'Key' => $sourceKey, 'SaveAs' => $source]);
             } else {
                 downloadFromZoom((string) ($job['download_url'] ?? ''), (string) ($job['download_token'] ?? ''), $source);
-                upload($s3, $private, $sourceKey, $source, ['ContentType' => 'video/mp4']);
-            }
-
-            if (objectSize($s3, $public, $sourceKey) !== filesize($source)) {
-                upload($s3, $public, $sourceKey, $source, ['ContentType' => 'video/mp4']);
+                upload($s3, $bucket, $sourceKey, $source, ['ContentType' => 'video/mp4']);
             }
 
             return ['source_path' => $sourceKey, 'height' => probeHeight($source), 'bytes' => filesize($source)];
@@ -77,24 +78,24 @@ function run(array $job, string $work): array
             if (! in_array($label, ['360p', '480p', '720p', '1080p'], true)) {
                 throw new RuntimeException('Unknown rendition: '.$label);
             }
-            $s3->getObject(['Bucket' => $private, 'Key' => $sourceKey, 'SaveAs' => $source]);
+            $s3->getObject(['Bucket' => $bucket, 'Key' => $sourceKey, 'SaveAs' => $source]);
             $out = $work.'/hls';
             package($source, $out, $label);
             if (! is_file($out.'/'.$label.'/playlist.m3u8')) {
                 throw new RuntimeException("The {$label} rendition was skipped for this source height.");
             }
 
-            return ['files' => uploadTree($s3, $public, $directory, $out)];
+            return ['files' => uploadTree($s3, $bucket, $directory, $out)];
 
         case 'poster':
-            $s3->getObject(['Bucket' => $private, 'Key' => $sourceKey, 'SaveAs' => $source]);
+            $s3->getObject(['Bucket' => $bucket, 'Key' => $sourceKey, 'SaveAs' => $source]);
             $out = $work.'/hls';
             package($source, $out, 'poster');
             if (! is_file($out.'/poster.jpg')) {
                 throw new RuntimeException('FFmpeg did not write a poster frame.');
             }
 
-            return ['files' => uploadTree($s3, $public, $directory, $out)];
+            return ['files' => uploadTree($s3, $bucket, $directory, $out)];
     }
 
     throw new RuntimeException('Unknown step: '.json_encode($job['step'] ?? null));
@@ -110,19 +111,39 @@ function env(string $name): string
     return $value;
 }
 
+/**
+ * @param  array<string, mixed>  $storage
+ */
+function field(array $storage, string $name): string
+{
+    $value = $storage[$name] ?? null;
+    if (! is_string($value) || $value === '') {
+        throw new RuntimeException("Storage credential is missing {$name}.");
+    }
+
+    return $value;
+}
+
 function log_line(string $message): void
 {
     fwrite(STDERR, '['.gmdate('c').'] '.$message."\n");
 }
 
-function s3(): S3Client
+/**
+ * @param  array<string, mixed>  $storage
+ */
+function s3(array $storage): S3Client
 {
     return new S3Client([
         'version' => 'latest',
-        'region' => getenv('R2_REGION') ?: 'auto',
-        'endpoint' => env('R2_ENDPOINT'),
+        'region' => 'auto',
+        'endpoint' => field($storage, 'endpoint'),
         'use_path_style_endpoint' => true,
-        'credentials' => ['key' => env('R2_ACCESS_KEY_ID'), 'secret' => env('R2_SECRET_ACCESS_KEY')],
+        'credentials' => [
+            'key' => field($storage, 'access_key_id'),
+            'secret' => field($storage, 'secret_access_key'),
+            'token' => field($storage, 'session_token'),
+        ],
         'request_checksum_calculation' => 'when_required',
         'response_checksum_validation' => 'when_required',
     ]);

@@ -7,6 +7,7 @@ use App\Http\Controllers\Teams\TeamEmailSendingController;
 use App\Http\Controllers\Teams\TeamInvitationController;
 use App\Http\Controllers\Teams\TeamMemberController;
 use App\Http\Controllers\Teams\TeamModuleController;
+use App\Http\Controllers\Teams\TeamStorageController;
 use App\Http\Middleware\EnsureTeamMembership;
 use Illuminate\Auth\Middleware\RequirePassword;
 use Illuminate\Support\Facades\Route;
@@ -50,6 +51,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('settings/teams/{team}/email-sending/dkim', [TeamEmailSendingController::class, 'createDkim'])->middleware('throttle:6,1')->name('teams.email-sending.dkim');
         Route::post('settings/teams/{team}/email-sending/check', [TeamEmailSendingController::class, 'check'])->middleware('throttle:6,1')->name('teams.email-sending.check');
         Route::post('settings/teams/{team}/email-sending/delivery-events', [TeamEmailSendingController::class, 'connectDeliveryEvents'])->middleware('throttle:6,1')->name('teams.email-sending.delivery-events');
+        Route::patch('settings/teams/{team}/storage', [TeamStorageController::class, 'update'])->name('teams.storage.update');
+        Route::post('settings/teams/{team}/storage/check', [TeamStorageController::class, 'check'])->middleware('throttle:6,1')->name('teams.storage.check');
 
         Route::post('settings/teams/{team}/invitations', [TeamInvitationController::class, 'store'])->name('teams.invitations.store');
         Route::post('settings/teams/{team}/invitations/{invitation}/resend', [TeamInvitationController::class, 'resend'])->name('teams.invitations.resend');

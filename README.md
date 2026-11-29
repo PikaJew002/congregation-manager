@@ -1,4 +1,4 @@
-# Congregation Manager
+# Our Service Deck
 
 Multi-congregation admin app. Each congregation is a team. People join by invitation, and a super admin turns modules on for the congregation and grants them to members.
 

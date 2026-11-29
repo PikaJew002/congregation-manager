@@ -7,9 +7,9 @@ use App\Models\Team;
 use App\Models\User;
 use App\Modules\ZoomRecordings\Jobs\DownloadRecording;
 use App\Modules\ZoomRecordings\Models\ZoomRecording;
+use App\Storage\CongregationStorage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -19,7 +19,6 @@ class DownloadRecordingTest extends TestCase
 
     public function test_it_follows_redirects_and_sends_the_download_token_each_time(): void
     {
-        Storage::fake('files');
         $recording = $this->recording();
         $mp4 = "\x00\x00\x00\x18ftypisom";
 
@@ -40,13 +39,12 @@ class DownloadRecordingTest extends TestCase
         $recording->refresh();
         $this->assertSame('downloaded', $recording->status);
         $this->assertSame('recordings/'.$recording->id.'/source.mp4', $recording->source_path);
-        $this->assertSame($mp4, Storage::disk('files')->get($recording->source_path));
+        $this->assertSame($mp4, CongregationStorage::disk($recording->team)->get($recording->source_path));
         $this->assertFileDoesNotExist(storage_path('app/zoom-source-'.$recording->id.'.mp4'));
     }
 
     public function test_it_rejects_an_html_page_returned_with_a_success_status(): void
     {
-        Storage::fake('files');
         $recording = $this->recording();
 
         Http::fake([
@@ -63,13 +61,12 @@ class DownloadRecordingTest extends TestCase
         $recording->refresh();
         $this->assertSame('failed', $recording->status);
         $this->assertSame('download', $recording->failed_step);
-        Storage::disk('files')->assertMissing('recordings/'.$recording->id.'/source.mp4');
+        CongregationStorage::disk($recording->team)->assertMissing('recordings/'.$recording->id.'/source.mp4');
         $this->assertFileDoesNotExist(storage_path('app/zoom-source-'.$recording->id.'.mp4'));
     }
 
     public function test_it_does_not_call_zoom_without_a_download_token(): void
     {
-        Storage::fake('files');
         $recording = $this->recording(['download_token' => null]);
         Http::preventStrayRequests();
 
@@ -90,8 +87,9 @@ class DownloadRecordingTest extends TestCase
     private function recording(array $attributes = []): ZoomRecording
     {
         $user = User::factory()->create();
-        $team = Team::factory()->create();
+        $team = Team::factory()->withRecordingsStorage()->create();
         $team->members()->attach($user, ['role' => TeamRole::Owner->value]);
+        CongregationStorage::fake($team);
 
         return ZoomRecording::query()->create([
             'team_id' => $team->id,

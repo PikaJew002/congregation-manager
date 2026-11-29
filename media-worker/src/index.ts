@@ -8,6 +8,10 @@ import { Container } from '@cloudflare/containers';
  * starts the container, keeps the PHP request open until the command exits,
  * posts the result back to Laravel, and stops the container so it stops
  * billing. Zoom never calls this Worker.
+ *
+ * The Worker holds no storage keys. Each job carries a temporary R2 credential
+ * for the congregation's own bucket, scoped to that recording's folder and a
+ * few hours, which Laravel signs. Never log a job: it holds that credential.
  */
 
 export interface Env {
@@ -15,11 +19,6 @@ export interface Env {
     MEDIA_LARGE: DurableObjectNamespace<MediaLarge>;
     MEDIA_WORKER_SECRET: string;
     CALLBACK_URL: string;
-    R2_ENDPOINT: string;
-    R2_FILES_BUCKET: string;
-    R2_PUBLIC_BUCKET: string;
-    R2_ACCESS_KEY_ID: string;
-    R2_SECRET_ACCESS_KEY: string;
 }
 
 type Step = 'download' | 'rendition' | 'poster';
@@ -31,7 +30,18 @@ interface Job {
     directory: string;
     download_url?: string | null;
     download_token?: string | null;
+    storage: JobStorage;
     sent_at: number;
+}
+
+/** A temporary credential for the congregation's bucket, from Laravel. */
+interface JobStorage {
+    endpoint: string;
+    bucket: string;
+    access_key_id: string;
+    secret_access_key: string;
+    session_token: string;
+    expires_at: number;
 }
 
 interface Running {
@@ -82,6 +92,9 @@ export default {
         ) {
             return new Response('Bad job', { status: 422 });
         }
+        if (!validStorage(job.storage)) {
+            return new Response('Bad storage credential', { status: 422 });
+        }
         if (
             job.step === 'rendition' &&
             !['360p', '480p', '720p', '1080p'].includes(job.rendition ?? '')
@@ -99,6 +112,33 @@ export default {
         return stub.accept(job);
     },
 };
+
+function validStorage(storage: JobStorage | undefined): boolean {
+    if (!storage || typeof storage !== 'object') {
+        return false;
+    }
+
+    const fields: (keyof JobStorage)[] = [
+        'endpoint',
+        'bucket',
+        'access_key_id',
+        'secret_access_key',
+        'session_token',
+    ];
+    if (
+        fields.some(
+            (field) =>
+                typeof storage[field] !== 'string' || storage[field] === '',
+        )
+    ) {
+        return false;
+    }
+
+    return (
+        storage.endpoint.startsWith('https://') &&
+        Number(storage.expires_at) > Date.now() / 1000
+    );
+}
 
 /** 720p and 1080p need the 4 GiB / 8 GB instance; everything else fits on basic. */
 function needsLargeInstance(job: Job): boolean {
@@ -118,17 +158,6 @@ class MediaContainer extends Container<Env> {
     // must outlast the longest encode. The container is stopped explicitly as
     // soon as the step finishes, so this only matters if something goes wrong.
     sleepAfter = '4h';
-
-    constructor(ctx: DurableObjectState<{}>, env: Env) {
-        super(ctx, env);
-        this.envVars = {
-            R2_ENDPOINT: env.R2_ENDPOINT,
-            R2_FILES_BUCKET: env.R2_FILES_BUCKET,
-            R2_PUBLIC_BUCKET: env.R2_PUBLIC_BUCKET,
-            R2_ACCESS_KEY_ID: env.R2_ACCESS_KEY_ID,
-            R2_SECRET_ACCESS_KEY: env.R2_SECRET_ACCESS_KEY,
-        };
-    }
 
     /**
      * Runs this instance has in memory. A count, not a flag: the next step is

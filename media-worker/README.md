@@ -16,6 +16,10 @@ npm install
 npm run deploy
 ```
 
-Secrets (already set): `MEDIA_WORKER_SECRET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`. Change one with `npx wrangler secret put NAME`. If you change `MEDIA_WORKER_SECRET`, set the same value on Laravel Cloud.
+Secret: `MEDIA_WORKER_SECRET` only. Change it with `npx wrangler secret put MEDIA_WORKER_SECRET`, and set the same value on Laravel Cloud.
+
+The Worker and containers hold no storage keys. Laravel signs a temporary R2 credential for each job, scoped to the recording's folder in the congregation's own bucket, and sends it in the job. Do not log jobs.
+
+After deploying this version, delete the old secrets: `npx wrangler secret delete R2_ACCESS_KEY_ID` and `npx wrangler secret delete R2_SECRET_ACCESS_KEY`.
 
 Logs: `npx wrangler tail`.

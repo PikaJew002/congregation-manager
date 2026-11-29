@@ -10,6 +10,8 @@ import InviteMemberModal from '@/components/InviteMemberModal.vue';
 import RemoveMemberModal from '@/components/RemoveMemberModal.vue';
 import TeamEmailSending from '@/components/TeamEmailSending.vue';
 import type { EmailSendingSettings } from '@/components/TeamEmailSending.vue';
+import TeamRecordingsStorage from '@/components/TeamRecordingsStorage.vue';
+import type { RecordingsStorageSettings } from '@/components/TeamRecordingsStorage.vue';
 import TimezoneSelect from '@/components/TimezoneSelect.vue';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
@@ -49,6 +51,7 @@ type Props = {
     availableRoles: RoleOption[];
     congregationModules: CongregationModule[];
     emailSending: EmailSendingSettings | null;
+    recordingsStorage: RecordingsStorageSettings | null;
 };
 
 const props = defineProps<Props>();
@@ -220,6 +223,12 @@ const toggleMemberModule = (
             v-if="permissions.canUpdateTeam && emailSending"
             :team-slug="team.slug"
             :settings="emailSending"
+        />
+
+        <TeamRecordingsStorage
+            v-if="permissions.canUpdateTeam && recordingsStorage"
+            :team-slug="team.slug"
+            :settings="recordingsStorage"
         />
 
         <!-- Members Section -->

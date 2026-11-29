@@ -77,4 +77,37 @@ class TeamFactory extends Factory
     {
         return $this->state(fn (array $attributes) => self::emailSendingAttributes());
     }
+
+    /**
+     * The congregation has its own R2 bucket set up, and the last storage
+     * check passed.
+     *
+     * @return array<string, mixed>
+     */
+    public static function recordingsStorageAttributes(string $bucket = 'shul-media'): array
+    {
+        return [
+            'r2_account_id' => str_repeat('a1', 16),
+            'r2_jurisdiction' => 'default',
+            'r2_bucket' => $bucket,
+            'r2_access_key_id' => 'parentkey123',
+            'r2_secret_access_key' => 'parent-secret',
+            'public_media_url' => 'https://media.shul.example',
+            'storage_check' => ['passed' => true, 'steps' => [
+                ['key' => 'key', 'label' => 'Key can write to the bucket', 'passed' => true, 'reason' => null],
+                ['key' => 'scoped', 'label' => 'Job credentials are limited to one folder', 'passed' => true, 'reason' => null],
+                ['key' => 'public', 'label' => 'Public address serves files', 'passed' => true, 'reason' => null],
+                ['key' => 'cors', 'label' => 'Browsers may play files from other sites (CORS)', 'passed' => true, 'reason' => null],
+            ]],
+            'storage_checked_at' => now(),
+        ];
+    }
+
+    /**
+     * Indicate that recordings can be saved to the team's own bucket.
+     */
+    public function withRecordingsStorage(string $bucket = 'shul-media'): static
+    {
+        return $this->state(fn (array $attributes) => self::recordingsStorageAttributes($bucket));
+    }
 }

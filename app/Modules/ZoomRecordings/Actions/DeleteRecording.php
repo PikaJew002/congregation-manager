@@ -4,12 +4,15 @@ namespace App\Modules\ZoomRecordings\Actions;
 
 use App\Modules\ZoomRecordings\Jobs\UpdateManifest;
 use App\Modules\ZoomRecordings\Models\ZoomRecording;
+use App\Storage\CongregationStorage;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 
 /**
  * Removes a recording for good: takes it off the public feed, deletes every
- * file it has in both buckets (source MP4, streams, poster), then the row.
+ * file it has in the congregation's bucket (source MP4, streams, poster), any
+ * private copy left in the platform's files bucket from before recordings
+ * moved to congregation storage, then the row.
  */
 class DeleteRecording
 {
@@ -37,7 +40,7 @@ class DeleteRecording
             (new UpdateManifest($recording->id))->handle();
         }
 
-        Storage::disk('r2-public')->deleteDirectory($directory);
+        CongregationStorage::disk($recording->team)->deleteDirectory($directory);
         Storage::disk('files')->deleteDirectory($directory);
 
         $recording->delete();

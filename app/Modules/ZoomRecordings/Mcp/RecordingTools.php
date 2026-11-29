@@ -6,7 +6,6 @@ use App\Mcp\CongregationContext;
 use App\Models\Team;
 use App\Modules\ZoomRecordings\Actions\DeleteRecording;
 use App\Modules\ZoomRecordings\Models\ZoomRecording;
-use App\Modules\ZoomRecordings\Models\ZoomRecordingSetting;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 
@@ -39,7 +38,7 @@ class RecordingTools
      */
     public function present(ZoomRecording $recording, bool $withLog = false): array
     {
-        $base = rtrim((string) ZoomRecordingSetting::forTeam($recording->team)->public_base_url, '/');
+        $base = rtrim((string) $recording->team->public_media_url, '/');
         $published = filled($recording->hls_path) && $base !== '';
 
         $data = [

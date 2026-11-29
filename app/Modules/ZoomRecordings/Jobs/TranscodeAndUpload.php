@@ -3,12 +3,12 @@
 namespace App\Modules\ZoomRecordings\Jobs;
 
 use App\Modules\ZoomRecordings\Models\ZoomRecording;
+use App\Storage\CongregationStorage;
 use App\Support\LocalFile;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Process;
-use Illuminate\Support\Facades\Storage;
 use Throwable;
 
 class TranscodeAndUpload implements ShouldQueue
@@ -33,7 +33,8 @@ class TranscodeAndUpload implements ShouldQueue
             if (! is_dir($work)) {
                 mkdir($work, 0755, true);
             }
-            $source = Storage::disk('files')->readStream($recording->source_path);
+            $disk = CongregationStorage::disk($recording->team);
+            $source = $disk->readStream((string) $recording->source_path);
             $local = LocalFile::open($input, 'w');
             stream_copy_to_stream($source, $local);
             fclose($local);
@@ -51,7 +52,6 @@ class TranscodeAndUpload implements ShouldQueue
             }
 
             $recording->update(['status' => 'uploading']);
-            $disk = Storage::disk('r2-public');
             $directory = $recording->directory();
             $iterator = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($work.'/hls', \FilesystemIterator::SKIP_DOTS));
 
@@ -63,12 +63,8 @@ class TranscodeAndUpload implements ShouldQueue
                 ]);
             }
 
-            $this->upload($disk, $directory.'/source.mp4', $input, [
-                'ContentType' => 'video/mp4',
-            ]);
-
             $recording->update(['hls_path' => $directory.'/playlist.m3u8', 'status' => 'uploaded']);
-            $recording->note('Uploaded HLS and source MP4.');
+            $recording->note('Uploaded HLS.');
         } catch (Throwable $exception) {
             $recording->update(['status' => 'failed', 'failed_step' => 'transcode', 'error' => $exception->getMessage()]);
             throw $exception;

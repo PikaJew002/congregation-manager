@@ -12,7 +12,6 @@ use Illuminate\Support\Carbon;
  * @property int $team_id
  * @property string|null $webhook_secret
  * @property string $r2_prefix
- * @property string|null $public_base_url
  * @property string $preferred_recording_type
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
@@ -25,7 +24,6 @@ class ZoomRecordingSetting extends Model
         'team_id',
         'webhook_secret',
         'r2_prefix',
-        'public_base_url',
         'preferred_recording_type',
     ];
 
@@ -38,10 +36,7 @@ class ZoomRecordingSetting extends Model
 
     public static function forTeam(Team $team): self
     {
-        $settings = static::query()->firstOrCreate(
-            ['team_id' => $team->id],
-            ['public_base_url' => config('filesystems.disks.r2-public.url')],
-        );
+        $settings = static::query()->firstOrCreate(['team_id' => $team->id]);
 
         return $settings->wasRecentlyCreated ? $settings->refresh() : $settings;
     }

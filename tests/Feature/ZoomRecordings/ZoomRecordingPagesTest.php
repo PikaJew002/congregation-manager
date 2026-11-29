@@ -9,9 +9,9 @@ use App\Modules\ZoomRecordings\Jobs\TranscodeAndUpload;
 use App\Modules\ZoomRecordings\Jobs\UpdateManifest;
 use App\Modules\ZoomRecordings\Models\ZoomRecording;
 use App\Modules\ZoomRecordings\Models\ZoomRecordingSetting;
+use App\Storage\CongregationStorage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
-use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -58,7 +58,6 @@ class ZoomRecordingPagesTest extends TestCase
                 'webhook_secret' => '',
                 'clear_webhook_secret' => false,
                 'r2_prefix' => 'sermons',
-                'public_base_url' => 'https://media.example.com',
                 'preferred_recording_type' => 'speaker_view',
             ])
             ->assertRedirect();
@@ -78,7 +77,6 @@ class ZoomRecordingPagesTest extends TestCase
                 'webhook_secret' => '',
                 'clear_webhook_secret' => true,
                 'r2_prefix' => 'sermons',
-                'public_base_url' => 'https://media.example.com',
                 'preferred_recording_type' => 'speaker_view',
             ])
             ->assertRedirect();
@@ -88,8 +86,8 @@ class ZoomRecordingPagesTest extends TestCase
 
     public function test_editing_an_unpublished_recording_does_not_touch_the_manifest(): void
     {
-        Storage::fake('r2-public');
         [$team, $owner] = $this->owner();
+        CongregationStorage::fake($team);
         $recording = $this->recording($team, ['status' => 'transcoding']);
 
         $this->actingAs($owner)
@@ -98,13 +96,13 @@ class ZoomRecordingPagesTest extends TestCase
 
         $this->assertSame('Sunday', $recording->fresh()->title);
         $this->assertSame('transcoding', $recording->fresh()->status);
-        Storage::disk('r2-public')->assertMissing('recordings/recordings.json');
+        CongregationStorage::disk($team)->assertMissing('recordings/recordings.json');
     }
 
     public function test_editing_a_completed_recording_updates_the_manifest_and_keeps_its_status(): void
     {
-        Storage::fake('r2-public');
         [$team, $owner] = $this->owner();
+        CongregationStorage::fake($team);
         $recording = $this->recording($team, ['status' => 'completed', 'hls_path' => 'recordings/1/playlist.m3u8']);
 
         $this->actingAs($owner)
@@ -112,7 +110,7 @@ class ZoomRecordingPagesTest extends TestCase
             ->assertRedirect();
 
         $this->assertSame('completed', $recording->fresh()->status);
-        Storage::disk('r2-public')->assertExists('recordings/recordings.json');
+        CongregationStorage::disk($team)->assertExists('recordings/recordings.json');
     }
 
     public function test_only_failed_recordings_can_be_retried(): void
@@ -156,7 +154,7 @@ class ZoomRecordingPagesTest extends TestCase
     private function owner(): array
     {
         $user = User::factory()->create();
-        $team = Team::factory()->create();
+        $team = Team::factory()->withRecordingsStorage()->create();
         $team->members()->attach($user, ['role' => TeamRole::Owner->value]);
         $user->switchTeam($team);
 

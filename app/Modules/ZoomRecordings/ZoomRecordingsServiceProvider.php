@@ -3,7 +3,10 @@
 namespace App\Modules\ZoomRecordings;
 
 use App\Http\Middleware\EnsureTeamMembership;
+use App\Modules\ZoomRecordings\Console\CheckStorageCommand;
+use App\Modules\ZoomRecordings\Console\CleanupPlatformStorageCommand;
 use App\Modules\ZoomRecordings\Console\LookUpHebcalCommand;
+use App\Modules\ZoomRecordings\Console\MoveToCongregationStorageCommand;
 use App\Modules\ZoomRecordings\Http\Controllers\MediaWorkerCallbackController;
 use App\Modules\ZoomRecordings\Http\Controllers\ZoomWebhookController;
 use App\Support\Modules\ModuleRegistry;
@@ -22,7 +25,12 @@ class ZoomRecordingsServiceProvider extends ServiceProvider
         $this->loadMigrationsFrom(__DIR__.'/database/migrations');
 
         if ($this->app->runningInConsole()) {
-            $this->commands([LookUpHebcalCommand::class]);
+            $this->commands([
+                LookUpHebcalCommand::class,
+                CheckStorageCommand::class,
+                MoveToCongregationStorageCommand::class,
+                CleanupPlatformStorageCommand::class,
+            ]);
         }
 
         Route::middleware(['web', 'auth', 'verified', EnsureTeamMembership::class, 'module:zoom-recordings'])

@@ -39,7 +39,9 @@ export type ZoomRecording = {
 
 export type ZoomRecordingSettings = {
     r2_prefix: string;
-    public_base_url: string | null;
+    public_media_url: string | null;
+    storage_problem: string | null;
+    storage_settings_url: string;
     preferred_recording_type: string;
     has_webhook_secret: boolean;
     webhook_url: string;

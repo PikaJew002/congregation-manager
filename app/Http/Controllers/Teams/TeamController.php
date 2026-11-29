@@ -11,6 +11,7 @@ use App\Mail\EmailSending;
 use App\Models\Membership;
 use App\Models\Team;
 use App\Models\User;
+use App\Storage\CongregationStorage;
 use App\Support\Modules\ModuleAccess;
 use App\Support\Modules\ModuleRegistry;
 use Illuminate\Http\RedirectResponse;
@@ -83,6 +84,19 @@ class TeamController extends Controller
                     'url' => $team->delivery_events_url,
                     'appUrl' => EmailSending::webhookUrl(),
                 ],
+            ] : null,
+            'recordingsStorage' => Gate::allows('update', $team) ? [
+                'accountId' => $team->r2_account_id,
+                'jurisdiction' => $team->r2_jurisdiction,
+                'bucket' => $team->r2_bucket,
+                'accessKeyId' => $team->r2_access_key_id,
+                'hasSecret' => filled($team->r2_secret_access_key),
+                'publicUrl' => $team->public_media_url,
+                'checkedAt' => $team->storage_checked_at?->toISOString(),
+                'steps' => $team->storage_check['steps'] ?? [],
+                'problem' => CongregationStorage::problem($team),
+                'isPlatformBucket' => CongregationStorage::configured($team) && CongregationStorage::isPlatformPublicBucket($team),
+                'corsRule' => json_encode(CongregationStorage::CORS_RULE, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES),
             ] : null,
             'members' => $team->members()->get()->map(function (User $member) use ($access, $team) {
                 /** @var Membership $membership */

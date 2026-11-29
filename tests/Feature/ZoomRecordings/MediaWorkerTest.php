@@ -11,11 +11,11 @@ use App\Modules\ZoomRecordings\Jobs\DownloadRecording;
 use App\Modules\ZoomRecordings\Jobs\TranscodeAndUpload;
 use App\Modules\ZoomRecordings\Jobs\UpdateManifest;
 use App\Modules\ZoomRecordings\Models\ZoomRecording;
+use App\Storage\CongregationStorage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -50,6 +50,41 @@ class MediaWorkerTest extends TestCase
         });
         $this->assertSame('downloading', $recording->fresh()->status);
         $this->assertSame('download', $recording->fresh()->media_step);
+    }
+
+    public function test_each_step_carries_a_credential_for_the_recordings_folder_only(): void
+    {
+        $recording = $this->recording();
+
+        app(DispatchRecordingPipeline::class)->handle($recording);
+
+        Http::assertSent(function (Request $request) use ($recording) {
+            $storage = $request['storage'];
+            $claims = json_decode((string) base64_decode(strtr(explode('.', substr((string) base64_decode($storage['session_token']), 4))[1], '-_', '+/')), true);
+
+            return $storage['bucket'] === 'shul-media'
+                && $storage['access_key_id'] === 'parentkey123'
+                && $storage['endpoint'] === CongregationStorage::endpoint($recording->team)
+                && ! str_contains($request->body(), 'parent-secret')
+                && $claims['paths']['prefixPaths'] === ['recordings/'.$recording->id.'/']
+                && $claims['actions'] === CongregationStorage::JOB_ACTIONS
+                && $claims['exp'] - $claims['iat'] === (MediaWorker::STALL_HOURS + 1) * 3600;
+        });
+    }
+
+    public function test_a_congregation_without_ready_storage_gets_nothing_processed(): void
+    {
+        $recording = $this->recording(['status' => 'received']);
+        $recording->team->forceFill(['storage_check' => null, 'storage_checked_at' => null])->save();
+
+        app(DispatchRecordingPipeline::class)->handle($recording->fresh());
+
+        Http::assertNothingSent();
+        Bus::assertNothingDispatched();
+        $recording->refresh();
+        $this->assertSame('failed', $recording->status);
+        $this->assertSame('download', $recording->failed_step);
+        $this->assertStringContainsString('recordings storage', (string) $recording->error);
     }
 
     public function test_a_1080p_download_sends_the_480p_rendition_without_the_zoom_token(): void
@@ -88,12 +123,11 @@ class MediaWorkerTest extends TestCase
 
     public function test_a_360p_recording_finishes_with_a_playable_master_playlist(): void
     {
-        Storage::fake('r2-public');
         $recording = $this->recording(['media_step' => 'poster', 'source_path' => 'x', 'source_height' => 360]);
 
         $this->report($recording, ['step' => 'poster', 'ok' => true])->assertOk();
 
-        $master = Storage::disk('r2-public')->get((string) $recording->fresh()->hls_path);
+        $master = CongregationStorage::disk($recording->team)->get((string) $recording->fresh()->hls_path);
         $this->assertSame("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-STREAM-INF:BANDWIDTH=568000,RESOLUTION=640x360\n360p/playlist.m3u8\n", $master);
     }
 
@@ -108,7 +142,6 @@ class MediaWorkerTest extends TestCase
 
     public function test_the_poster_finishes_with_the_master_playlist_and_manifest(): void
     {
-        Storage::fake('r2-public');
         $recording = $this->recording(['media_step' => 'poster', 'source_path' => 'x', 'source_height' => 720]);
 
         $this->report($recording, ['step' => 'poster', 'ok' => true])->assertOk();
@@ -117,17 +150,16 @@ class MediaWorkerTest extends TestCase
         $this->assertSame('completed', $recording->status);
         $this->assertNull($recording->media_step);
         $this->assertSame('recordings/'.$recording->id.'/playlist.m3u8', $recording->hls_path);
-        $master = Storage::disk('r2-public')->get($recording->hls_path);
+        $master = CongregationStorage::disk($recording->team)->get($recording->hls_path);
         $this->assertStringContainsString("BANDWIDTH=678000,RESOLUTION=854x480\n480p/playlist.m3u8", $master);
         $this->assertStringContainsString("BANDWIDTH=1448000,RESOLUTION=1280x720\n720p/playlist.m3u8", $master);
         $this->assertStringNotContainsString('1080p', $master);
         $this->assertStringNotContainsString('360p', $master);
-        Storage::disk('r2-public')->assertExists('recordings/recordings.json');
+        CongregationStorage::disk($recording->team)->assertExists('recordings/recordings.json');
     }
 
     public function test_retrying_the_manifest_clears_the_earlier_error(): void
     {
-        Storage::fake('r2-public');
         $recording = $this->recording(['status' => 'failed', 'failed_step' => 'manifest', 'error' => 'R2 timed out', 'source_path' => 'x', 'source_height' => 720]);
 
         app(DispatchRecordingPipeline::class)->handle($recording, 'manifest');
@@ -255,8 +287,9 @@ class MediaWorkerTest extends TestCase
     private function owner(): array
     {
         $user = User::factory()->create();
-        $team = Team::factory()->create();
+        $team = Team::factory()->withRecordingsStorage()->create();
         $team->members()->attach($user, ['role' => TeamRole::Owner->value]);
+        CongregationStorage::fake($team);
 
         return [$team, $user];
     }

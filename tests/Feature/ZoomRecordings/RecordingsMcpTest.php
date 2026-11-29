@@ -17,7 +17,7 @@ use App\Modules\ZoomRecordings\Mcp\Tools\RestoreRecording;
 use App\Modules\ZoomRecordings\Mcp\Tools\RetryRecording;
 use App\Modules\ZoomRecordings\Mcp\Tools\UpdateRecordingDetails;
 use App\Modules\ZoomRecordings\Models\ZoomRecording;
-use App\Modules\ZoomRecordings\Models\ZoomRecordingSetting;
+use App\Storage\CongregationStorage;
 use App\Support\Modules\ModuleAccess;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
@@ -37,12 +37,11 @@ class RecordingsMcpTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        Storage::fake('r2-public');
         Storage::fake('files');
         $this->owner = User::factory()->create();
-        $this->team = Team::factory()->create();
+        $this->team = Team::factory()->withRecordingsStorage()->create();
+        CongregationStorage::fake($this->team);
         $this->team->members()->attach($this->owner, ['role' => TeamRole::Owner->value]);
-        ZoomRecordingSetting::forTeam($this->team)->update(['public_base_url' => 'https://cdn.example']);
     }
 
     public function test_the_congregation_endpoint_requires_a_token(): void
@@ -148,7 +147,7 @@ class RecordingsMcpTest extends TestCase
             ->assertOk()
             ->assertStructuredContent(fn ($json) => $json->where('service_title', 'Shabbat Morning Service - Nov 21, 2026')
                 ->where('speaker', 'Rabbi Levi')
-                ->where('hls', 'https://cdn.example/recordings/'.$recording->id.'/playlist.m3u8')
+                ->where('hls', 'https://media.shul.example/recordings/'.$recording->id.'/playlist.m3u8')
                 ->where('can_delete', true)
                 ->where('activity.0.message', 'Downloaded source MP4 (360p).')
                 ->etc());
@@ -261,7 +260,7 @@ class RecordingsMcpTest extends TestCase
             ->assertStructuredContent(fn ($json) => $json->where('deleted', true)->where('id', $gone->id)->etc());
 
         $this->assertModelMissing($gone);
-        $this->assertSame([], Storage::disk('r2-public')->allFiles('recordings/'.$gone->id));
+        $this->assertSame([], CongregationStorage::disk($this->team)->allFiles('recordings/'.$gone->id));
         $this->assertSame([], Storage::disk('files')->allFiles('recordings/'.$gone->id));
         $this->assertSame([$keep->id], array_column($this->feed(), 'id'));
     }
@@ -314,7 +313,7 @@ class RecordingsMcpTest extends TestCase
     private function files(ZoomRecording $recording): void
     {
         foreach (['playlist.m3u8', '360p/segment_000.ts', 'poster.jpg', 'source.mp4'] as $file) {
-            Storage::disk('r2-public')->put($recording->directory().'/'.$file, 'x');
+            CongregationStorage::disk($this->team)->put($recording->directory().'/'.$file, 'x');
         }
         Storage::disk('files')->put($recording->directory().'/source.mp4', 'x');
     }
@@ -324,6 +323,6 @@ class RecordingsMcpTest extends TestCase
      */
     private function feed(): array
     {
-        return json_decode(Storage::disk('r2-public')->get('recordings/recordings.json'), true)['recordings'];
+        return json_decode(CongregationStorage::disk($this->team)->get('recordings/recordings.json'), true)['recordings'];
     }
 }

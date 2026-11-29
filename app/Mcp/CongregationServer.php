@@ -4,7 +4,6 @@ namespace App\Mcp;
 
 use App\Support\Modules\ModuleRegistry;
 use Laravel\Mcp\Server;
-use Laravel\Mcp\Server\Attributes\Name;
 use Laravel\Mcp\Server\Attributes\Version;
 use Laravel\Mcp\Server\Tool;
 
@@ -13,7 +12,6 @@ use Laravel\Mcp\Server\Tool;
  * and instructions (ModuleDefinition::mcpTools and mcpInstructions); tools for
  * modules the connection cannot use are not listed.
  */
-#[Name('Congregation Manager')]
 #[Version('2.0.0')]
 class CongregationServer extends Server
 {
@@ -28,6 +26,8 @@ class CongregationServer extends Server
 
     protected function boot(): void
     {
+        $this->name = (string) config('app.name');
+
         $context = app(CongregationContext::class);
         $sections = ['Tools for one congregation, chosen when this connection was approved. You only see tools for features this congregation has turned on for you.'];
 

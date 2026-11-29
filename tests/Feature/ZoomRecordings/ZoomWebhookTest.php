@@ -171,7 +171,7 @@ class ZoomWebhookTest extends TestCase
     private function team(): Team
     {
         $user = User::factory()->create();
-        $team = Team::factory()->create();
+        $team = Team::factory()->withRecordingsStorage()->create();
         $team->members()->attach($user, ['role' => TeamRole::Owner->value]);
 
         return $team;

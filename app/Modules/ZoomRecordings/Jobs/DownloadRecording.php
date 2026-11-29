@@ -3,11 +3,11 @@
 namespace App\Modules\ZoomRecordings\Jobs;
 
 use App\Modules\ZoomRecordings\Models\ZoomRecording;
+use App\Storage\CongregationStorage;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 use Throwable;
 
@@ -36,7 +36,9 @@ class DownloadRecording implements ShouldQueue
             if ($stream === false) {
                 throw new RuntimeException('Zoom download could not be read.');
             }
-            Storage::disk('files')->writeStream($path, $stream);
+            // Straight to the congregation's bucket: the website plays this MP4,
+            // and the transcode step reads it back from there.
+            CongregationStorage::disk($recording->team)->writeStream($path, $stream, ['ContentType' => 'video/mp4']);
             if (is_resource($stream)) {
                 fclose($stream);
             }

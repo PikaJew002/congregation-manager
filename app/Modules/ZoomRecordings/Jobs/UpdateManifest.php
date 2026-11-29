@@ -4,9 +4,9 @@ namespace App\Modules\ZoomRecordings\Jobs;
 
 use App\Modules\ZoomRecordings\Models\ZoomRecording;
 use App\Modules\ZoomRecordings\Models\ZoomRecordingSetting;
+use App\Storage\CongregationStorage;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
-use Illuminate\Support\Facades\Storage;
 
 class UpdateManifest implements ShouldQueue
 {
@@ -22,11 +22,11 @@ class UpdateManifest implements ShouldQueue
         $recording = ZoomRecording::query()->with('team')->findOrFail($this->recordingId);
         $settings = ZoomRecordingSetting::forTeam($recording->team);
         $prefix = trim($settings->r2_prefix, '/');
-        $disk = Storage::disk('r2-public');
+        $team = $recording->team;
+        $disk = CongregationStorage::disk($team);
         $path = $prefix.'/recordings.json';
         $existing = $disk->exists($path) ? json_decode((string) $disk->get($path), true) : null;
         $recordings = is_array($existing) && is_array($existing['recordings'] ?? null) ? $existing['recordings'] : [];
-        $base = rtrim((string) $settings->public_base_url, '/');
         $items = collect($recordings)->reject(fn ($item) => ($item['id'] ?? null) === $recording->id)->values();
 
         if (! $recording->isArchived()) {
@@ -39,9 +39,9 @@ class UpdateManifest implements ShouldQueue
                 'speaker' => $recording->speaker ?: null,
                 'torah_portion' => $recording->torah_portion ?: null,
                 'duration' => $recording->duration_minutes,
-                'hls' => $base.'/'.$recording->hls_path,
-                'mp4' => $base.'/'.$recording->directory().'/source.mp4',
-                'poster' => $base.'/'.$recording->directory().'/poster.jpg',
+                'hls' => CongregationStorage::publicUrl($team, (string) $recording->hls_path),
+                'mp4' => CongregationStorage::publicUrl($team, $recording->directory().'/source.mp4'),
+                'poster' => CongregationStorage::publicUrl($team, $recording->directory().'/poster.jpg'),
             ]);
         }
 

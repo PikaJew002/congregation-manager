@@ -33,6 +33,14 @@ use Illuminate\Support\Str;
  * @property int $daily_email_limit
  * @property string|null $delivery_events_url
  * @property CarbonImmutable|null $delivery_events_checked_at
+ * @property string|null $r2_account_id
+ * @property string $r2_jurisdiction
+ * @property string|null $r2_bucket
+ * @property string|null $r2_access_key_id
+ * @property string|null $r2_secret_access_key
+ * @property string|null $public_media_url
+ * @property array<string, mixed>|null $storage_check
+ * @property CarbonImmutable|null $storage_checked_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property Carbon|null $deleted_at
@@ -49,15 +57,16 @@ class Team extends Model
     public const DEFAULT_TIMEZONE = 'America/New_York';
 
     /** @var array<string, mixed> */
-    protected $attributes = ['timezone' => self::DEFAULT_TIMEZONE];
+    protected $attributes = ['timezone' => self::DEFAULT_TIMEZONE, 'r2_jurisdiction' => 'default'];
 
     /**
-     * The MailChannels key is the congregation's secret. It is set only through
-     * the email sending settings, never mass-assigned, and never serialized.
+     * The MailChannels key and the R2 secret are the congregation's secrets.
+     * They are set only through their settings sections, never mass-assigned,
+     * and never serialized.
      *
      * @var list<string>
      */
-    protected $hidden = ['mailchannels_api_key'];
+    protected $hidden = ['mailchannels_api_key', 'r2_secret_access_key'];
 
     /**
      * Bootstrap the model and its traits.
@@ -192,6 +201,9 @@ class Team extends Model
             'domain_checked_at' => 'datetime',
             'daily_email_limit' => 'integer',
             'delivery_events_checked_at' => 'datetime',
+            'r2_secret_access_key' => 'encrypted',
+            'storage_check' => 'array',
+            'storage_checked_at' => 'datetime',
         ];
     }
 

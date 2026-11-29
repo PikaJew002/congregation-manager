@@ -7,8 +7,8 @@ use App\Models\Team;
 use App\Models\User;
 use App\Modules\ZoomRecordings\Jobs\UpdateManifest;
 use App\Modules\ZoomRecordings\Models\ZoomRecording;
+use App\Storage\CongregationStorage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class UpdateManifestTest extends TestCase
@@ -20,9 +20,9 @@ class UpdateManifestTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        Storage::fake('r2-public');
         $user = User::factory()->create();
-        $this->team = Team::factory()->create();
+        $this->team = Team::factory()->withRecordingsStorage()->create();
+        CongregationStorage::fake($this->team);
         $this->team->members()->attach($user, ['role' => TeamRole::Owner->value]);
     }
 
@@ -98,7 +98,7 @@ class UpdateManifestTest extends TestCase
      */
     private function manifest(): array
     {
-        return json_decode(Storage::disk('r2-public')->get('recordings/recordings.json'), true)['recordings'];
+        return json_decode(CongregationStorage::disk($this->team)->get('recordings/recordings.json'), true)['recordings'];
     }
 
     /**

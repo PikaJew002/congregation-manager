@@ -100,7 +100,7 @@ class AppServiceProvider extends ServiceProvider
     protected function configurePassport(): void
     {
         Passport::tokensCan([
-            'mcp:use' => 'Use Congregation Manager tools for one congregation',
+            'mcp:use' => 'Use '.config('app.name').' tools for one congregation',
         ]);
         Passport::tokensExpireIn(CarbonInterval::days(15));
         Passport::refreshTokensExpireIn(CarbonInterval::days(180));
