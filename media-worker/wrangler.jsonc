@@ -6,7 +6,7 @@
     "observability": { "enabled": true },
     "workers_dev": true,
     "vars": {
-        "CALLBACK_URL": "https://congregation-manager.laravel.cloud/webhooks/media-worker",
+        "CALLBACK_URL": "https://ourservicedeck.com/webhooks/media-worker",
         "R2_ENDPOINT": "https://bef3de0781fc2ea0f6596f31a128d574.r2.cloudflarestorage.com",
         "R2_FILES_BUCKET": "congregation-manager-files",
         "R2_PUBLIC_BUCKET": "congregation-manager-recordings",
