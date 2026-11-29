@@ -49,8 +49,8 @@ class CongregationStorage
 
     public const CORS_RULE = [[
         'AllowedOrigins' => ['*'],
-        'AllowedMethods' => ['GET', 'HEAD'],
-        'AllowedHeaders' => ['Range'],
+        'AllowedMethods' => ['GET', 'HEAD', 'PUT'],
+        'AllowedHeaders' => ['Range', 'Content-Type'],
         'ExposeHeaders' => ['Content-Length', 'Content-Range', 'ETag'],
         'MaxAgeSeconds' => 86400,
     ]];
@@ -265,7 +265,10 @@ class CongregationStorage
      * public address serves the file, and CORS lets a browser read it. Stops at
      * the first failure. Test files are deleted at the end.
      *
-     * @return array{passed: bool, steps: list<array{key: string, label: string, passed: bool|null, reason: string|null}>}
+     * The last step, uploads from this app, is optional: recordings from Zoom
+     * work without it, and only uploading an MP4 from the browser needs it.
+     *
+     * @return array{passed: bool, steps: list<array{key: string, label: string, passed: bool|null, reason: string|null, optional: bool}>}
      */
     public static function runCheck(Team $team): array
     {
@@ -274,11 +277,12 @@ class CongregationStorage
             'scoped' => 'Job credentials are limited to one folder',
             'public' => 'Public address serves files',
             'cors' => 'Browsers may play files from other sites (CORS)',
+            'uploads' => 'Recordings can be uploaded from this app',
         ];
-        /** @var array<string, array{key: string, label: string, passed: bool|null, reason: string|null}> $results */
+        /** @var array<string, array{key: string, label: string, passed: bool|null, reason: string|null, optional: bool}> $results */
         $results = [];
         foreach ($steps as $key => $label) {
-            $results[$key] = ['key' => $key, 'label' => $label, 'passed' => null, 'reason' => null];
+            $results[$key] = ['key' => $key, 'label' => $label, 'passed' => null, 'reason' => null, 'optional' => $key === 'uploads'];
         }
 
         $folder = self::CHECK_FOLDER.'/'.Str::lower(Str::random(12));
@@ -379,6 +383,27 @@ class CongregationStorage
             }
             $record('cors', true);
 
+            // 5. Optional: a browser on this app may PUT parts straight to the bucket.
+            $origin = self::appOrigin();
+            $upload = (string) $parent->createPresignedRequest(
+                $parent->getCommand('PutObject', ['Bucket' => $bucket, 'Key' => $folder.'/upload.txt']),
+                '+5 minutes',
+            )->getUri();
+            try {
+                $preflight = Http::withHeaders([
+                    'Origin' => $origin,
+                    'Access-Control-Request-Method' => 'PUT',
+                    'Access-Control-Request-Headers' => 'content-type',
+                ])->connectTimeout(10)->timeout(20)->send('OPTIONS', $upload);
+                $allowed = in_array($preflight->header('Access-Control-Allow-Origin'), ['*', $origin], true)
+                    && str_contains(strtoupper($preflight->header('Access-Control-Allow-Methods')), 'PUT');
+                $record('uploads', $preflight->successful() && $allowed, $preflight->successful() && $allowed
+                    ? null
+                    : 'The CORS rule does not allow PUT, so MP4s cannot be uploaded from this app. Recordings from Zoom still work. To allow uploads, use the CORS rule shown here, which includes PUT.');
+            } catch (Throwable $exception) {
+                $record('uploads', false, 'Could not check uploads ('.$exception->getMessage().'). Recordings from Zoom still work.');
+            }
+
             return self::result($results);
         } finally {
             if ($written !== []) {
@@ -393,23 +418,70 @@ class CongregationStorage
     }
 
     /**
-     * @param  array<string, array{key: string, label: string, passed: bool|null, reason: string|null}>  $results
-     * @return array{passed: bool, steps: list<array{key: string, label: string, passed: bool|null, reason: string|null}>}
+     * Passed when every required step passed. Optional steps are reported
+     * but never hold recordings back.
+     *
+     * @param  array<string, array{key: string, label: string, passed: bool|null, reason: string|null, optional: bool}>  $results
+     * @return array{passed: bool, steps: list<array{key: string, label: string, passed: bool|null, reason: string|null, optional: bool}>}
      */
     private static function result(array $results): array
     {
         $steps = array_values($results);
 
         return [
-            'passed' => array_filter($steps, fn (array $step) => $step['passed'] !== true) === [],
+            'passed' => array_filter($steps, fn (array $step) => ! $step['optional'] && $step['passed'] !== true) === [],
             'steps' => $steps,
         ];
+    }
+
+    /** Why an MP4 cannot be uploaded from the browser yet, or null when it can. */
+    public static function uploadProblem(Team $team): ?string
+    {
+        if (($problem = self::problem($team)) !== null) {
+            return $problem;
+        }
+
+        foreach ((array) ($team->storage_check['steps'] ?? []) as $step) {
+            if (is_array($step) && ($step['key'] ?? null) === 'uploads') {
+                return ($step['passed'] ?? null) === true
+                    ? null
+                    : 'Uploads need PUT in the bucket\'s CORS rule. Update the rule in the congregation settings, then check again.';
+            }
+        }
+
+        return 'Check the recordings storage again in the congregation settings to turn on uploads.';
+    }
+
+    /**
+     * An S3 client on the congregation's bucket with its own key, for the
+     * multipart uploads Laravel starts, signs and completes for the browser.
+     *
+     * @throws StorageNotReady when a field or the secret is missing.
+     */
+    public static function s3(Team $team): S3Client
+    {
+        if (! self::configured($team)) {
+            throw new StorageNotReady((string) self::problem($team));
+        }
+
+        return self::client($team, [
+            'key' => (string) $team->r2_access_key_id,
+            'secret' => (string) $team->r2_secret_access_key,
+        ], timeout: 120);
+    }
+
+    private static function appOrigin(): string
+    {
+        $url = (string) config('app.url');
+        $parts = parse_url($url);
+
+        return ($parts['scheme'] ?? 'https').'://'.($parts['host'] ?? $url).(isset($parts['port']) ? ':'.$parts['port'] : '');
     }
 
     /**
      * @param  array{key: string, secret: string, token?: string}  $credentials
      */
-    private static function client(Team $team, array $credentials): S3Client
+    private static function client(Team $team, array $credentials, int $timeout = 30): S3Client
     {
         return new S3Client(array_filter([
             'version' => 'latest',
@@ -419,7 +491,7 @@ class CongregationStorage
             'credentials' => $credentials,
             'request_checksum_calculation' => 'when_required',
             'response_checksum_validation' => 'when_required',
-            'http' => ['connect_timeout' => 10, 'timeout' => 30],
+            'http' => ['connect_timeout' => 10, 'timeout' => $timeout],
             'retries' => 1,
             'handler' => self::$s3Handler,
         ], fn ($value) => $value !== null));

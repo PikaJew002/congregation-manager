@@ -124,7 +124,11 @@ class CongregationStorageTest extends TestCase
 
         $team->refresh();
         $this->assertTrue($team->storage_check['passed']);
-        $this->assertSame(['key', 'scoped', 'public', 'cors'], array_column($team->storage_check['steps'], 'key'));
+        $this->assertSame(['key', 'scoped', 'public', 'cors', 'uploads'], array_column($team->storage_check['steps'], 'key'));
+        $this->assertTrue($team->storage_check['steps'][4]['passed']);
+        Http::assertSent(fn ($request) => $request->method() === 'OPTIONS'
+            && str_contains($request->url(), 'X-Amz-Signature')
+            && $request->hasHeader('Access-Control-Request-Method', 'PUT'));
         $this->assertNotNull($team->storage_checked_at);
         $this->assertSame(['PutObject', 'HeadObject', 'PutObject', 'PutObject', 'DeleteObjects'], $this->commands);
         $this->assertTrue(CongregationStorage::ready($team));
@@ -170,6 +174,21 @@ class CongregationStorageTest extends TestCase
         $this->assertTrue($result['steps'][2]['passed']);
         $this->assertFalse($result['steps'][3]['passed']);
         $this->assertStringContainsString('CORS rule', $result['steps'][3]['reason']);
+    }
+
+    public function test_a_cors_rule_without_put_only_fails_the_optional_upload_step(): void
+    {
+        $team = $this->unchecked();
+        $this->s3([$this->ok(), $this->ok(), $this->ok(), $this->denied('PutObject'), $this->ok()]);
+        $this->publicFiles(cors: true, uploads: false);
+
+        CongregationStorage::check($team, force: true);
+
+        $team->refresh();
+        $this->assertTrue($team->storage_check['passed']);
+        $this->assertFalse($team->storage_check['steps'][4]['passed']);
+        $this->assertTrue(CongregationStorage::ready($team));
+        $this->assertStringContainsString('PUT', (string) CongregationStorage::uploadProblem($team));
     }
 
     public function test_a_public_address_that_does_not_serve_the_file_fails(): void
@@ -218,9 +237,12 @@ class CongregationStorageTest extends TestCase
         return fn () => new S3Exception('Denied', new Command($name), ['code' => $code, 'response' => new Response(403)]);
     }
 
-    private function publicFiles(bool $cors): void
+    private function publicFiles(bool $cors, bool $uploads = true): void
     {
-        Http::fake(['media.shul.example/*' => function ($request) use ($cors) {
+        Http::fake(['*.r2.cloudflarestorage.com/*' => Http::response('', 200, [
+            'Access-Control-Allow-Origin' => '*',
+            'Access-Control-Allow-Methods' => $uploads ? 'GET, HEAD, PUT' : 'GET, HEAD',
+        ]), 'media.shul.example/*' => function ($request) use ($cors) {
             $headers = $cors ? ['Access-Control-Allow-Origin' => '*'] : [];
 
             return $request->hasHeader('Range')

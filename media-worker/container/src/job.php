@@ -242,7 +242,7 @@ function probeHeight(string $file): ?int
 function downloadFromZoom(string $url, string $token, string $destination): void
 {
     if ($url === '' || $token === '') {
-        throw new RuntimeException('No private copy exists and Zoom did not provide a download URL and token.');
+        throw new RuntimeException('The MP4 is not in the bucket yet, and Zoom did not provide a download URL and token.');
     }
 
     $current = $url;

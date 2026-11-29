@@ -30,6 +30,14 @@ class DeleteRecording
             throw new RuntimeException('This recording is still processing. Delete it once it has finished or failed.');
         }
 
+        // An upload that never finished has no files yet, only parts R2 holds
+        // for the multipart upload. Aborting it frees them.
+        if ($recording->status === RecordingUpload::STATUS) {
+            app(RecordingUpload::class)->cancel($recording);
+
+            return;
+        }
+
         $directory = $recording->directory();
         if (! str_ends_with($directory, '/'.$recording->id)) {
             throw new RuntimeException('Refusing to delete an unexpected folder: '.$directory);

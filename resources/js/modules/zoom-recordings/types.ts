@@ -1,4 +1,5 @@
 export type RecordingStatus =
+    | 'receiving'
     | 'received'
     | 'downloading'
     | 'downloaded'
@@ -10,6 +11,7 @@ export type RecordingStatus =
     | 'failed';
 
 export type RecordingStep =
+    | 'upload'
     | 'download'
     | 'transcode'
     | 'rendition:360p'

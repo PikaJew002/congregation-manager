@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
-import { Archive, ArchiveRestore, Pencil, Trash2 } from '@lucide/vue';
+import { Archive, ArchiveRestore, Pencil, Trash2, Upload } from '@lucide/vue';
 import { computed, onUnmounted, ref, watch } from 'vue';
 import Heading from '@/components/Heading.vue';
 import { Badge } from '@/components/ui/badge';
@@ -11,6 +11,7 @@ import { formatDateTime } from '@/lib/format';
 import { index, retry, settings, update } from '@/routes/zoom-recordings';
 import type { Team } from '@/types';
 import DeleteRecordingModal from '../components/DeleteRecordingModal.vue';
+import UploadRecordingDialog from '../components/UploadRecordingDialog.vue';
 import type { RecordingStatus, RecordingStep, ZoomRecording } from '../types';
 
 const props = defineProps<{
@@ -18,7 +19,11 @@ const props = defineProps<{
     publicBaseUrl: string | null;
     timezone: string;
     defaultService: string;
+    uploadProblem: string | null;
+    storageSettingsUrl: string;
 }>();
+
+let uploadOpen = ref(false);
 
 defineOptions({
     layout: (props: { currentTeam?: Team | null }) => ({
@@ -34,6 +39,7 @@ defineOptions({
 const page = usePage();
 
 const statusLabels: Record<RecordingStatus, string> = {
+    receiving: 'Uploading from browser',
     received: 'Queued',
     downloading: 'Downloading',
     downloaded: 'Downloaded',
@@ -46,6 +52,7 @@ const statusLabels: Record<RecordingStatus, string> = {
 };
 
 const stepLabels: Record<RecordingStep, string> = {
+    upload: 'upload from the browser',
     download: 'download from Zoom',
     transcode: 'transcode and upload',
     'rendition:360p': 'encode the 360p video',
@@ -57,6 +64,7 @@ const stepLabels: Record<RecordingStep, string> = {
 };
 
 const processingStatuses: RecordingStatus[] = [
+    'receiving',
     'received',
     'downloading',
     'downloaded',
@@ -109,7 +117,9 @@ const confirmDelete = (recording: ZoomRecording) => {
     deleteOpen.value = true;
 };
 
+// A browser upload that stopped can be deleted, which cancels it.
 const canDelete = (recording: ZoomRecording) =>
+    recording.status === 'receiving' ||
     !processingStatuses.includes(recording.status);
 let editingId = ref<number | null>(null);
 let editForm = ref({ title: '', service: '', speaker: '', torah_portion: '' });
@@ -241,10 +251,32 @@ const retryRecording = (recording: ZoomRecording) => {
                 title="Recordings"
                 description="Zoom cloud recordings are downloaded, converted for streaming, and published to the website automatically."
             />
-            <span v-if="anyProcessing" class="text-sm text-muted-foreground">
-                Refreshing while recordings process…
-            </span>
+            <div class="flex items-center gap-3">
+                <span
+                    v-if="anyProcessing"
+                    class="text-sm text-muted-foreground"
+                >
+                    Refreshing while recordings process…
+                </span>
+                <Button
+                    variant="outline"
+                    size="sm"
+                    data-test="upload-recording"
+                    @click="uploadOpen = true"
+                >
+                    <Upload class="h-3.5 w-3.5" />
+                    Upload recording
+                </Button>
+            </div>
         </div>
+
+        <UploadRecordingDialog
+            v-model:open="uploadOpen"
+            :timezone="timezone"
+            :default-service="defaultService"
+            :upload-problem="uploadProblem"
+            :storage-settings-url="storageSettingsUrl"
+        />
 
         <div
             v-if="recordings.length > 0"
