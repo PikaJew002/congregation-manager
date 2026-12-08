@@ -186,7 +186,12 @@ class PresetSteps
         return $translated;
     }
 
-    private function slideId(SlideTemplate $template, string $label): int
+    /**
+     * The id of the one slide in the template with this label, ignoring case.
+     *
+     * @throws InvalidArgumentException when no slide or more than one has it; the message lists the slides.
+     */
+    public function slideId(SlideTemplate $template, string $label): int
     {
         $needle = Str::lower(trim($label));
         $slides = $this->slides($template);

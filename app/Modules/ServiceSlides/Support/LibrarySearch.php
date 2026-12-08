@@ -11,6 +11,8 @@ use App\Modules\ServiceSlides\Models\SlideSource;
  *
  * Slide text matches when every word of the query appears somewhere in the item, after both are folded by
  * SearchText, so line breaks, word order, and punctuation do not get in the way.
+ *
+ * An empty query lists every item, in title order, whatever the scope.
  */
 class LibrarySearch
 {
@@ -51,24 +53,26 @@ class LibrarySearch
             default => [$title, $alias, $content],
         };
         $conditions = array_values(array_filter($conditions));
-        if ($query === '' || $conditions === []) {
+        $listAll = $query === '';
+        if (! $listAll && $conditions === []) {
             return $empty;
         }
 
-        [$rank, $rankBindings] = match ($scope) {
-            'content' => ['2', []],
+        [$rank, $rankBindings] = match (true) {
+            $listAll => ['0', []],
+            $scope === 'content' => ['2', []],
             default => ["case when {$title[0]} then 0 when {$alias[0]} then 1 else 2 end", [...$title[1], ...$alias[1]]],
         };
         $match = implode(' or ', array_map(fn (array $condition) => '('.$condition[0].')', $conditions));
         $matchBindings = array_merge(...array_map(fn (array $condition) => $condition[1], $conditions));
 
         $rows = SlideSource::query()->forTeam($team)
-            ->select(['slide_sources.id', 'slide_sources.title', 'slide_sources.kind', 'slide_sources.original_format', 'slide_sources.slide_text'])
+            ->select(['slide_sources.id', 'slide_sources.title', 'slide_sources.kind', 'slide_sources.original_format', 'slide_sources.author', 'slide_sources.slide_count', 'slide_sources.archived', 'slide_sources.slide_text'])
             ->selectRaw("({$rank}) as match_rank", $rankBindings)
             ->with('aliases:id,slide_source_id,alias')
             ->unless($withArchived, fn ($builder) => $builder->where('slide_sources.archived', false))
             ->when($kind, fn ($builder) => $builder->where('slide_sources.kind', $kind))
-            ->whereRaw("({$match})", $matchBindings)
+            ->unless($listAll, fn ($builder) => $builder->whereRaw("({$match})", $matchBindings))
             ->when($after, fn ($builder) => $builder->whereRaw(
                 "(({$rank}) > ? or (({$rank}) = ? and (slide_sources.title > ? or (slide_sources.title = ? and slide_sources.id > ?))))",
                 [...$rankBindings, $after['rank'], ...$rankBindings, $after['rank'], $after['title'], $after['title'], $after['id']],
@@ -91,11 +95,17 @@ class LibrarySearch
                 'title' => $source->title,
                 'kind' => $source->kind,
                 'format' => $source->original_format,
+                'author' => $source->author,
+                'slide_count' => $source->slide_count,
+                'archived' => $source->archived,
                 'aliases' => $source->aliases->pluck('alias')->all(),
-                'match' => self::MATCHES[$rank],
             ];
 
-            if ($rank === 2 && ($best = $this->bestSlide($source->slide_text ?? [], $words, $phrase))) {
+            if (! $listAll) {
+                $item['match'] = self::MATCHES[$rank];
+            }
+
+            if (! $listAll && $rank === 2 && ($best = $this->bestSlide($source->slide_text ?? [], $words, $phrase))) {
                 $item['slide'] = $best['slide'];
                 $item['excerpt'] = $best['excerpt'];
             }

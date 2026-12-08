@@ -12,6 +12,7 @@ use App\Modules\ServiceSlides\Support\Preset;
 use App\Support\HebrewCalendar;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
@@ -55,6 +56,44 @@ class ServicePlanner
         $this->replaceEntries($deck, $this->presetEntries($template));
 
         return $deck;
+    }
+
+    /**
+     * A service's deck by its name, its template's name, or its template's default kind.
+     */
+    public function findDeck(Service $service, string $name): ?ServiceDeck
+    {
+        $decks = $service->decks()->with('template')->get();
+
+        return $decks->first(fn (ServiceDeck $deck) => $deck->name === $name)
+            ?? $decks->first(fn (ServiceDeck $deck) => $deck->template->name === $name)
+            ?? $decks->first(fn (ServiceDeck $deck) => $deck->template->default_kind === $name);
+    }
+
+    /**
+     * Removes a deck and its generated file, and closes the gap in the service's deck order.
+     */
+    public function deleteDeck(ServiceDeck $deck): void
+    {
+        if ($deck->generated_path) {
+            Storage::disk('files')->delete($deck->generated_path);
+        }
+        $deck->delete();
+
+        $deck->service->decks()->get()->each(fn (ServiceDeck $remaining, int $position) => $remaining->update(['position' => $position]));
+    }
+
+    /**
+     * Removes a service, its decks, and their generated files.
+     */
+    public function deleteService(Service $service): void
+    {
+        foreach ($service->decks as $deck) {
+            if ($deck->generated_path) {
+                Storage::disk('files')->delete($deck->generated_path);
+            }
+        }
+        $service->delete();
     }
 
     public function resetDeck(ServiceDeck $deck): void
@@ -198,7 +237,8 @@ class ServicePlanner
     }
 
     /**
-     * Pass either a flat list of titles (the short form) or titles per slot key.
+     * Pass either a flat list of titles (the short form) or titles per slot key. Pass neither to only make sure the
+     * deck exists, laid out from its preset when new.
      *
      * @param  list<string>|null  $titles
      * @param  array<string, list<string>>|null  $slots
@@ -218,9 +258,11 @@ class ServicePlanner
         $deck = $service->decks()->where('slide_template_id', $template->id)->first()
             ?? $this->createDeck($service, $template);
 
-        $result = $slots !== null
-            ? $this->fillSlots($deck, $slots)
-            : $this->fill($deck, $titles ?? []);
+        $result = match (true) {
+            $slots !== null => $this->fillSlots($deck, $slots),
+            $titles !== null => $this->fill($deck, $titles),
+            default => ['unmatched' => [], 'notes' => []],
+        };
 
         return ['service' => $service, 'deck' => $deck->fresh(), ...$result];
     }

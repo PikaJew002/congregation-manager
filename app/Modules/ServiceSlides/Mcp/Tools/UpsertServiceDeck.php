@@ -16,7 +16,7 @@ class UpsertServiceDeck extends Tool
 {
     use ModuleTool;
 
-    protected string $description = 'Create a deck for a date from its template preset, then fill slots with library titles. Send `slots` ({slot_key: [titles]}) to fill named slots, or `titles` when the template has exactly one repeating slot. Only the slots you send are replaced. Returns unmatched titles per slot.';
+    protected string $description = 'Create a service and a deck for a date from its template preset, then fill slots with library titles. Send `slots` ({slot_key: [titles]}) to fill named slots, or `titles` when the template has exactly one repeating slot. Send neither to only add the deck, laid out from its preset and weekly defaults. Only the slots you send are replaced. Returns unmatched titles per slot. To reorder, remove, or add items outside slots, use update-deck.';
 
     public function __construct(private CongregationContext $context, private ServicePlanner $planner) {}
 
@@ -46,18 +46,24 @@ class UpsertServiceDeck extends Tool
         $data = $request->validate([
             'date' => ['required', 'date'],
             'template' => ['required', 'string'],
-            'titles' => ['required_without:slots', 'array'],
+            'titles' => ['nullable', 'array'],
             'titles.*' => ['string'],
-            'slots' => ['required_without:titles', 'array'],
+            'slots' => ['nullable', 'array'],
             'slots.*' => ['array'],
             'slots.*.*' => ['string'],
             'service_title' => ['nullable', 'string', 'max:255'],
         ]);
 
         try {
-            $result = isset($data['slots'])
-                ? $this->planner->upsert($team, $data['date'], $data['template'], slots: $data['slots'], source: 'mcp', serviceTitle: $data['service_title'] ?? null)
-                : $this->planner->upsert($team, $data['date'], $data['template'], titles: $data['titles'], source: 'mcp', serviceTitle: $data['service_title'] ?? null);
+            $result = $this->planner->upsert(
+                $team,
+                $data['date'],
+                $data['template'],
+                titles: isset($data['slots']) ? null : ($data['titles'] ?? null),
+                slots: $data['slots'] ?? null,
+                source: 'mcp',
+                serviceTitle: $data['service_title'] ?? null,
+            );
         } catch (InvalidArgumentException $exception) {
             return Response::error($exception->getMessage());
         }
