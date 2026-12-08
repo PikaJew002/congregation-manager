@@ -94,16 +94,10 @@ class ServiceController extends Controller
         return back();
     }
 
-    public function destroy(Team $current_team, Service $service): RedirectResponse
+    public function destroy(Team $current_team, Service $service, ServicePlanner $planner): RedirectResponse
     {
         $this->authorizeService($current_team, $service);
-
-        foreach ($service->decks as $deck) {
-            if ($deck->generated_path) {
-                Storage::disk('files')->delete($deck->generated_path);
-            }
-        }
-        $service->delete();
+        $planner->deleteService($service);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Service deleted.')]);
 

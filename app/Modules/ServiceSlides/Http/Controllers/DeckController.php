@@ -35,16 +35,10 @@ class DeckController extends Controller
         return back();
     }
 
-    public function destroy(Team $current_team, ServiceDeck $deck): RedirectResponse
+    public function destroy(Team $current_team, ServiceDeck $deck, ServicePlanner $planner): RedirectResponse
     {
         $this->authorizeDeck($current_team, $deck);
-
-        if ($deck->generated_path) {
-            Storage::disk('files')->delete($deck->generated_path);
-        }
-        $deck->delete();
-
-        $deck->service->decks()->get()->each(fn (ServiceDeck $remaining, int $position) => $remaining->update(['position' => $position]));
+        $planner->deleteDeck($deck);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __(':name deck removed.', ['name' => $deck->name])]);
 
