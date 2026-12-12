@@ -13,6 +13,7 @@ use App\Modules\ZoomRecordings\Models\ZoomRecordingSetting;
 use App\Support\Modules\ModuleAccess;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -158,6 +159,45 @@ class ZoomWebhookTest extends TestCase
         $this->assertSame('https://zoom.example/second', $recording->download_url);
         $this->assertSame('second-token', $recording->download_token);
         Bus::assertDispatchedTimes(DownloadRecording::class, 1);
+    }
+
+    public function test_each_outcome_is_logged(): void
+    {
+        Bus::fake();
+        Log::spy();
+        $team = $this->team();
+        ZoomRecordingSetting::forTeam($team)->update(['webhook_secret' => 'top-secret']);
+        $completed = [
+            'event' => 'recording.completed',
+            'download_token' => 'token',
+            'payload' => ['object' => [
+                'uuid' => 'meeting-log',
+                'topic' => 'Shabbat',
+                'recording_files' => [[
+                    'id' => 'file-1',
+                    'file_type' => 'MP4',
+                    'recording_type' => 'shared_screen_with_speaker_view',
+                    'download_url' => 'https://zoom.example/download',
+                ]],
+            ]],
+        ];
+
+        $this->postJson(route('zoom-recordings.webhook', $team->uuid), [
+            'event' => 'endpoint.url_validation',
+            'payload' => ['plainToken' => 'plain'],
+        ])->assertOk();
+        $this->signed($team, ['event' => 'recording.started', 'payload' => ['object' => ['uuid' => 'meeting-log']]])->assertSeeText('ignored');
+        $this->signed($team, ['event' => 'recording.completed', 'payload' => ['object' => ['uuid' => 'meeting-log', 'recording_files' => [['file_type' => 'M4A', 'recording_type' => 'audio_only']]]]])->assertSeeText('no recording file');
+        $this->signed($team, $completed)->assertSeeText('ok');
+        $this->signed($team, $completed)->assertSeeText('ok');
+        $this->postJson(route('zoom-recordings.webhook', $team->uuid), ['event' => 'recording.completed'], ['x-zm-signature' => 'v0=nope', 'x-zm-request-timestamp' => (string) time()])->assertUnauthorized();
+
+        Log::shouldHaveReceived('info')->with('Answered Zoom URL validation.', \Mockery::on(fn ($c) => $c['event'] === 'endpoint.url_validation'))->once();
+        Log::shouldHaveReceived('info')->with('Ignored a Zoom webhook event.', \Mockery::on(fn ($c) => $c['event'] === 'recording.started'))->once();
+        Log::shouldHaveReceived('warning')->with('Zoom recording.completed had no usable recording file.', \Mockery::on(fn ($c) => $c['has_mp4'] === false && $c['files'] === ['M4A:audio_only'] && ! isset($c['download_token'])))->once();
+        Log::shouldHaveReceived('info')->with('Received a Zoom recording; starting processing.', \Mockery::on(fn ($c) => $c['meeting_uuid'] === 'meeting-log'))->once();
+        Log::shouldHaveReceived('info')->with('Zoom resent a recording already received.', \Mockery::any())->once();
+        Log::shouldHaveReceived('warning')->with('Refused a Zoom webhook: signature mismatch.', \Mockery::any())->once();
     }
 
     public function test_a_disabled_module_hides_the_webhook(): void
