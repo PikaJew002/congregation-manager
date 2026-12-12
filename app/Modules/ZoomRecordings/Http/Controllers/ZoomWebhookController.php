@@ -13,6 +13,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Log;
 
 class ZoomWebhookController extends Controller
 {
@@ -22,10 +23,16 @@ class ZoomWebhookController extends Controller
 
         $settings = ZoomRecordingSetting::forTeam($team);
         $secret = (string) $settings->webhook_secret;
-        abort_if($secret === '', 403);
+        if ($secret === '') {
+            Log::warning('Refused a Zoom webhook: no webhook secret is saved.', ['team' => $team->uuid]);
+            abort(403);
+        }
         $payload = $request->json()->all();
 
-        if (($payload['event'] ?? null) === 'endpoint.url_validation') {
+        $event = (string) ($payload['event'] ?? '');
+
+        if ($event === 'endpoint.url_validation') {
+            $this->log($team, 'Answered Zoom URL validation.', $event);
             $plain = (string) data_get($payload, 'payload.plainToken');
 
             return response()->json([
@@ -34,9 +41,11 @@ class ZoomWebhookController extends Controller
             ]);
         }
 
-        $this->verifySignature($request, $secret);
+        $this->verifySignature($request, $secret, $team, $event);
 
-        if (($payload['event'] ?? null) !== 'recording.completed') {
+        if ($event !== 'recording.completed') {
+            $this->log($team, 'Ignored a Zoom webhook event.', $event, ['meeting_uuid' => data_get($payload, 'payload.object.uuid')]);
+
             return response('ignored', 200);
         }
 
@@ -46,6 +55,19 @@ class ZoomWebhookController extends Controller
         $downloadToken = data_get($payload, 'download_token') ?? data_get($payload, 'payload.download_token');
 
         if (! $file || empty($object['uuid']) || blank($downloadUrl) || blank($downloadToken)) {
+            Log::warning('Zoom recording.completed had no usable recording file.', [
+                'team' => $team->uuid,
+                'meeting_uuid' => $object['uuid'] ?? null,
+                'topic' => $object['topic'] ?? null,
+                'has_mp4' => (bool) $file,
+                'has_download_url' => filled($downloadUrl),
+                'has_download_token' => filled($downloadToken),
+                'files' => collect(is_array($object['recording_files'] ?? null) ? $object['recording_files'] : [])
+                    ->map(fn ($f) => ($f['file_type'] ?? '?').':'.($f['recording_type'] ?? '?'))
+                    ->values()
+                    ->all(),
+            ]);
+
             return response('no recording file', 200);
         }
 
@@ -72,6 +94,13 @@ class ZoomWebhookController extends Controller
             ]);
         }
 
+        $this->log(
+            $team,
+            $recording->wasRecentlyCreated ? 'Received a Zoom recording; starting processing.' : 'Zoom resent a recording already received.',
+            $event,
+            ['meeting_uuid' => $object['uuid'], 'recording_id' => $recording->id, 'status' => $recording->status, 'topic' => $object['topic'] ?? null],
+        );
+
         if ($recording->wasRecentlyCreated) {
             LookUpRecordingDate::dispatch($recording->id)->afterResponse();
             $pipeline->handle($recording);
@@ -80,13 +109,31 @@ class ZoomWebhookController extends Controller
         return response('ok', 200);
     }
 
-    private function verifySignature(Request $request, string $secret): void
+    private function verifySignature(Request $request, string $secret, Team $team, string $event): void
     {
         $timestamp = (string) $request->header('x-zm-request-timestamp');
         $signature = (string) $request->header('x-zm-signature');
-        abort_unless($timestamp !== '' && abs(time() - (int) $timestamp) < 300, 401);
-        $expected = 'v0='.hash_hmac('sha256', 'v0:'.$timestamp.':'.$request->getContent(), $secret);
-        abort_unless(hash_equals($expected, $signature), 401);
+
+        $reason = match (true) {
+            $timestamp === '' || abs(time() - (int) $timestamp) >= 300 => 'stale or missing timestamp',
+            ! hash_equals('v0='.hash_hmac('sha256', 'v0:'.$timestamp.':'.$request->getContent(), $secret), $signature) => 'signature mismatch',
+            default => null,
+        };
+
+        if ($reason !== null) {
+            Log::warning('Refused a Zoom webhook: '.$reason.'.', ['team' => $team->uuid, 'event' => $event]);
+            abort(401);
+        }
+    }
+
+    /**
+     * One line per webhook, so the logs say which path a 200 took.
+     *
+     * @param  array<string, mixed>  $context
+     */
+    private function log(Team $team, string $message, string $event, array $context = []): void
+    {
+        Log::info($message, ['team' => $team->uuid, 'event' => $event, ...$context]);
     }
 
     /**
