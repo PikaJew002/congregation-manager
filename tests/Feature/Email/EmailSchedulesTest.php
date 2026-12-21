@@ -23,7 +23,7 @@ use Tests\TestCase;
  */
 class EmailSchedulesTest extends TestCase
 {
-    use RefreshDatabase;
+    use RefreshDatabase, SendsToEveryone;
 
     private const ZOOM_TEMPLATE = <<<'TEXT'
         Baruch Haba is inviting you to a scheduled Zoom meeting.
@@ -224,6 +224,7 @@ class EmailSchedulesTest extends TestCase
                 'send_now' => true,
                 'subject' => 'News for {{date|F}}',
                 'body' => 'Hello {{name}}',
+                'list_ids' => [$this->everyone($team)->id],
             ])
             ->assertSessionHasNoErrors();
 
@@ -250,6 +251,7 @@ class EmailSchedulesTest extends TestCase
             'send_days' => [5],
             'send_time' => '09:00',
             'variables' => [['key' => 'zoom_url', 'value' => 'https://zoom.example']],
+            'list_ids' => [$this->everyone($team)->id],
         ];
         $post = fn (array $changes) => $this->actingAs($owner)->post(route('email.store', $team->slug), [...$valid, ...$changes]);
 
@@ -260,6 +262,7 @@ class EmailSchedulesTest extends TestCase
         $post(['send_days' => []])->assertSessionHasErrors('send_days');
         $post(['send_mode' => 'once', 'send_at' => '2026-11-30T10:00'])->assertSessionHasErrors('send_at');
         $post(['send_mode' => 'once', 'send_at' => null])->assertSessionHasErrors('send_at');
+        $post(['list_ids' => []])->assertSessionHasErrors('recipients');
         $this->assertSame(0, Email::query()->count());
 
         $post(['send_mode' => 'once', 'send_at' => '2026-12-03T19:30'])->assertSessionHasNoErrors();
@@ -390,7 +393,7 @@ class EmailSchedulesTest extends TestCase
      */
     private function email(Team $team, array $attributes = []): Email
     {
-        return Email::query()->create([
+        return $this->toEveryone(Email::query()->create([
             'team_id' => $team->id,
             'name' => 'Shabbat invite',
             'status' => 'scheduled',
@@ -400,13 +403,13 @@ class EmailSchedulesTest extends TestCase
             'send_days' => [4],
             'send_time' => '09:00',
             ...$attributes,
-        ]);
+        ]));
     }
 
     private function subscribe(Team $team, int $count): void
     {
         for ($index = 1; $index <= $count; $index++) {
-            EmailRecipient::query()->create(['team_id' => $team->id, 'email' => "person{$index}@example.com", 'status' => 'subscribed']);
+            $this->onEveryone(EmailRecipient::query()->create(['team_id' => $team->id, 'email' => "person{$index}@example.com", 'status' => 'subscribed']));
         }
     }
 

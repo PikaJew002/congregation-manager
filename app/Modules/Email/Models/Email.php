@@ -5,8 +5,10 @@ namespace App\Modules\Email\Models;
 use App\Models\Concerns\BelongsToTeam;
 use App\Models\Team;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
@@ -28,6 +30,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  * @property-read Team|null $team
+ * @property-read Collection<int, EmailList> $lists
+ * @property-read Collection<int, EmailRecipient> $recipients
  */
 class Email extends Model
 {
@@ -73,6 +77,26 @@ class Email extends Model
     public function runs(): HasMany
     {
         return $this->hasMany(EmailRun::class);
+    }
+
+    /**
+     * The lists this email goes to.
+     *
+     * @return BelongsToMany<EmailList, $this>
+     */
+    public function lists(): BelongsToMany
+    {
+        return $this->belongsToMany(EmailList::class, 'email_email_list');
+    }
+
+    /**
+     * Contacts this email goes to one by one, whatever lists they are on.
+     *
+     * @return BelongsToMany<EmailRecipient, $this>
+     */
+    public function recipients(): BelongsToMany
+    {
+        return $this->belongsToMany(EmailRecipient::class, 'email_email_recipient');
     }
 
     public function isRecurring(): bool

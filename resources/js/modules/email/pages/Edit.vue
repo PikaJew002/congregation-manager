@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Form, Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
+import { X } from '@lucide/vue';
 import { watchDebounced } from '@vueuse/core';
 import { computed, onMounted, ref } from 'vue';
 import CongregationTimezone from '@/components/CongregationTimezone.vue';
@@ -16,6 +17,7 @@ import {
     edit,
     index as indexRoute,
     preview,
+    recipients as contactsRoute,
     settings as settingsRoute,
     store,
     test,
@@ -31,7 +33,13 @@ import {
     statusVariant,
     weekdays,
 } from '../format';
-import type { Email, EmailRun, EmailVariable } from '../types';
+import type {
+    AudienceList,
+    Contact,
+    Email,
+    EmailRun,
+    EmailVariable,
+} from '../types';
 
 const props = defineProps<{
     email: Email;
@@ -39,8 +47,9 @@ const props = defineProps<{
     sender: { from_name: string; from_address: string };
     runs: EmailRun[];
     sendingProblem: string | null;
-    subscribers: number;
-    estimatedMinutes: number;
+    lists: AudienceList[];
+    contacts: Contact[];
+    secondsPerEmail: number;
     dailyEmailLimit: number;
 }>();
 
@@ -78,9 +87,138 @@ let form = useForm({
     subject: props.email.subject,
     body: props.email.body,
     variables: props.email.variables.map((variable) => ({ ...variable })),
+    list_ids: [...props.email.list_ids],
+    recipient_ids: [...props.email.recipient_ids],
+    new_addresses: [] as string[],
 });
 
 let errors = computed(() => form.errors as Record<string, string | undefined>);
+
+const toggleList = (id: number, on: boolean) => {
+    form.list_ids = on
+        ? [...new Set([...form.list_ids, id])]
+        : form.list_ids.filter((value) => value !== id);
+};
+
+let contactsById = computed(
+    () => new Map(props.contacts.map((contact) => [contact.id, contact])),
+);
+
+let personQuery = ref('');
+let personError = ref('');
+
+let personMatches = computed(() => {
+    const term = personQuery.value.trim().toLowerCase();
+
+    if (!term) {
+        return [];
+    }
+
+    return props.contacts
+        .filter(
+            (contact) =>
+                !form.recipient_ids.includes(contact.id) &&
+                (contact.email.includes(term) ||
+                    (contact.name ?? '').toLowerCase().includes(term)),
+        )
+        .slice(0, 8);
+});
+
+const addPerson = (contact: Contact) => {
+    form.recipient_ids = [...form.recipient_ids, contact.id];
+    personQuery.value = '';
+    personError.value = '';
+};
+
+const removePerson = (id: number) => {
+    form.recipient_ids = form.recipient_ids.filter((value) => value !== id);
+};
+
+const removeAddress = (address: string) => {
+    form.new_addresses = form.new_addresses.filter(
+        (value) => value !== address,
+    );
+};
+
+// Enter adds an address already in Contacts, the only match, or a new address.
+const addTypedPerson = () => {
+    const typed = personQuery.value.trim().toLowerCase();
+
+    if (!typed) {
+        return;
+    }
+
+    const existing = props.contacts.find((contact) => contact.email === typed);
+
+    if (existing) {
+        if (!form.recipient_ids.includes(existing.id)) {
+            addPerson(existing);
+        }
+
+        personQuery.value = '';
+
+        return;
+    }
+
+    if (personMatches.value.length === 1) {
+        addPerson(personMatches.value[0]);
+
+        return;
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(typed)) {
+        personError.value = `${typed} is not an email address.`;
+
+        return;
+    }
+
+    if (!form.new_addresses.includes(typed)) {
+        form.new_addresses = [...form.new_addresses, typed];
+    }
+
+    personQuery.value = '';
+    personError.value = '';
+};
+
+// Everyone the chosen lists and people reach, each once. Contacts who
+// stopped all mail are left out; addresses typed in become new contacts.
+let reach = computed(() => {
+    const ids = new Set<number>();
+
+    for (const list of props.lists) {
+        if (form.list_ids.includes(list.id)) {
+            list.member_ids.forEach((id) => ids.add(id));
+        }
+    }
+
+    for (const id of form.recipient_ids) {
+        if (contactsById.value.get(id)?.status === 'subscribed') {
+            ids.add(id);
+        }
+    }
+
+    return ids.size + form.new_addresses.length;
+});
+
+// Problems with a chosen list, contact or typed address, such as one
+// deleted meanwhile or an address the server would not take.
+let audienceErrors = computed(() => [
+    ...new Set(
+        Object.entries(errors.value)
+            .filter(([key]) =>
+                /^(list_ids|recipient_ids|new_addresses)(\.|$)/.test(key),
+            )
+            .map(([, message]) => message)
+            .filter((message): message is string => Boolean(message)),
+    ),
+]);
+
+let nobodyChosen = computed(
+    () =>
+        form.list_ids.length === 0 &&
+        form.recipient_ids.length === 0 &&
+        form.new_addresses.length === 0,
+);
 
 const token = (key: string) => `{{${key}}}`;
 
@@ -99,13 +237,16 @@ let timezone = computed(
 );
 
 let duration = computed(() => {
-    if (props.subscribers <= 1) {
+    if (reach.value <= 1) {
         return 'goes out right away';
     }
 
-    const minutes = Math.max(props.estimatedMinutes, 1);
+    const minutes = Math.max(
+        Math.ceil(((reach.value - 1) * props.secondsPerEmail) / 60),
+        1,
+    );
 
-    return `goes to ${props.subscribers} people one at a time, a few seconds apart, and takes about ${minutes} minute${minutes === 1 ? '' : 's'}`;
+    return `goes to ${reach.value} people one at a time, a few seconds apart, and takes about ${minutes} minute${minutes === 1 ? '' : 's'}`;
 });
 
 let summary = computed(
@@ -113,7 +254,7 @@ let summary = computed(
         `${describeSchedule(form)} (${timezone.value}), the email ${duration.value}.`,
 );
 
-let overLimit = computed(() => props.subscribers > props.dailyEmailLimit);
+let overLimit = computed(() => reach.value > props.dailyEmailLimit);
 
 // Placeholders, with what each fills in. Shared variables an email
 // overrides show the email's value.
@@ -275,6 +416,9 @@ const save = (
                 form.status = overrides.status;
             }
 
+            // Typed-in addresses are contacts now, chosen one by one.
+            form.recipient_ids = [...props.email.recipient_ids];
+            form.new_addresses = [];
             form.defaults();
         },
     });
@@ -283,7 +427,7 @@ const save = (
 const sendNow = () => {
     if (
         !confirm(
-            `Send “${form.subject}” to ${props.subscribers} ${props.subscribers === 1 ? 'person' : 'people'} now?`,
+            `Send “${form.subject}” to ${reach.value} ${reach.value === 1 ? 'person' : 'people'} now?`,
         )
     ) {
         return;
@@ -356,6 +500,176 @@ const textareaClass =
                             Only you see this. Recipients see the subject.
                         </p>
                         <InputError :message="form.errors.name" />
+                    </div>
+
+                    <div class="space-y-6">
+                        <Heading
+                            variant="small"
+                            title="Send to"
+                            :description="
+                                nobodyChosen
+                                    ? 'Choose lists, people, or both. Each person gets one copy.'
+                                    : `Reaches ${reach} ${reach === 1 ? 'person' : 'people'}, each once.`
+                            "
+                        />
+
+                        <div class="grid gap-2">
+                            <Label>Lists</Label>
+                            <div
+                                v-if="lists.length > 0"
+                                class="flex flex-wrap gap-2"
+                            >
+                                <label
+                                    v-for="list in lists"
+                                    :key="list.id"
+                                    class="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-sm has-[:checked]:border-primary has-[:checked]:bg-muted/40"
+                                >
+                                    <input
+                                        type="checkbox"
+                                        :checked="
+                                            form.list_ids.includes(list.id)
+                                        "
+                                        @change="
+                                            toggleList(
+                                                list.id,
+                                                (
+                                                    $event.target as HTMLInputElement
+                                                ).checked,
+                                            )
+                                        "
+                                    />
+                                    {{ list.name }}
+                                    <span class="text-muted-foreground">{{
+                                        list.member_ids.length
+                                    }}</span>
+                                </label>
+                            </div>
+                            <p v-else class="text-sm text-muted-foreground">
+                                No lists yet.
+                                <Link
+                                    :href="contactsRoute(teamSlug)"
+                                    class="underline underline-offset-4"
+                                    >Make one under Contacts &amp; lists</Link
+                                >.
+                            </p>
+                        </div>
+
+                        <div class="grid gap-2">
+                            <Label for="person">People</Label>
+                            <div
+                                v-if="
+                                    form.recipient_ids.length > 0 ||
+                                    form.new_addresses.length > 0
+                                "
+                                class="flex flex-wrap gap-1"
+                            >
+                                <Badge
+                                    v-for="id in form.recipient_ids"
+                                    :key="id"
+                                    :variant="
+                                        contactsById.get(id)?.status ===
+                                        'subscribed'
+                                            ? 'secondary'
+                                            : 'outline'
+                                    "
+                                    class="gap-1"
+                                    :title="
+                                        contactsById.get(id)?.status ===
+                                        'subscribed'
+                                            ? undefined
+                                            : `${contactsById.get(id)?.status}: will not get it`
+                                    "
+                                >
+                                    {{
+                                        contactsById.get(id)?.name ||
+                                        contactsById.get(id)?.email
+                                    }}
+                                    <button
+                                        type="button"
+                                        class="opacity-60 hover:opacity-100"
+                                        :aria-label="`Remove ${contactsById.get(id)?.email}`"
+                                        @click="removePerson(id)"
+                                    >
+                                        <X class="h-3 w-3" />
+                                    </button>
+                                </Badge>
+                                <Badge
+                                    v-for="address in form.new_addresses"
+                                    :key="address"
+                                    variant="secondary"
+                                    class="gap-1"
+                                    title="New contact, saved with this email"
+                                >
+                                    {{ address }} (new)
+                                    <button
+                                        type="button"
+                                        class="opacity-60 hover:opacity-100"
+                                        :aria-label="`Remove ${address}`"
+                                        @click="removeAddress(address)"
+                                    >
+                                        <X class="h-3 w-3" />
+                                    </button>
+                                </Badge>
+                            </div>
+                            <div class="relative">
+                                <Input
+                                    id="person"
+                                    v-model="personQuery"
+                                    placeholder="Search contacts, or type a new email address and press Enter"
+                                    autocomplete="off"
+                                    @keydown.enter.prevent="addTypedPerson"
+                                />
+                                <ul
+                                    v-if="personMatches.length > 0"
+                                    class="absolute z-10 mt-1 w-full overflow-hidden rounded-md border bg-popover text-sm shadow-md"
+                                >
+                                    <li
+                                        v-for="contact in personMatches"
+                                        :key="contact.id"
+                                    >
+                                        <button
+                                            type="button"
+                                            class="flex w-full items-center justify-between gap-2 px-3 py-2 text-left hover:bg-muted"
+                                            @click="addPerson(contact)"
+                                        >
+                                            <span>
+                                                {{ contact.email }}
+                                                <span
+                                                    v-if="contact.name"
+                                                    class="text-muted-foreground"
+                                                    >· {{ contact.name }}</span
+                                                >
+                                            </span>
+                                            <Badge
+                                                v-if="
+                                                    contact.status !==
+                                                    'subscribed'
+                                                "
+                                                :variant="
+                                                    statusVariant(
+                                                        contact.status,
+                                                    )
+                                                "
+                                                >{{ contact.status }}</Badge
+                                            >
+                                        </button>
+                                    </li>
+                                </ul>
+                            </div>
+                            <p class="text-xs text-muted-foreground">
+                                People chosen here get it whatever lists they
+                                are on. A new address is saved to Contacts on no
+                                list.
+                            </p>
+                            <InputError :message="personError" />
+                            <InputError
+                                v-for="message in audienceErrors"
+                                :key="message"
+                                :message="message"
+                            />
+                        </div>
+
+                        <InputError :message="errors.recipients" />
                     </div>
 
                     <div class="space-y-6">
@@ -506,7 +820,7 @@ const textareaClass =
                             v-if="overLimit"
                             class="rounded-lg border border-red-100 bg-red-50 p-4 text-sm text-red-700 dark:border-red-200/10 dark:bg-red-700/10 dark:text-red-100"
                         >
-                            The list has {{ subscribers }} subscribers, but the
+                            This email goes to {{ reach }} people, but the
                             congregation's MailChannels plan allows
                             {{ dailyEmailLimit }} emails a day. Emails will not
                             go out until the limit is raised in the congregation

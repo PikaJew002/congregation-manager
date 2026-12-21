@@ -1,6 +1,7 @@
 <?php
 
 use App\Modules\Email\Http\Controllers\EmailController;
+use App\Modules\Email\Http\Controllers\EmailListController;
 use App\Modules\Email\Http\Controllers\EmailSettingsController;
 use App\Modules\Email\Http\Controllers\RecipientController;
 use App\Modules\Email\Http\Controllers\RunController;
@@ -23,6 +24,12 @@ Route::get('recipients', [RecipientController::class, 'index'])->name('recipient
 Route::post('recipients', [RecipientController::class, 'store'])->name('recipients.store');
 Route::patch('recipients/{recipient}', [RecipientController::class, 'update'])->name('recipients.update');
 Route::delete('recipients/{recipient}', [RecipientController::class, 'destroy'])->name('recipients.destroy');
+
+Route::post('lists', [EmailListController::class, 'store'])->name('lists.store');
+Route::patch('lists/{list}', [EmailListController::class, 'update'])->name('lists.update');
+Route::delete('lists/{list}', [EmailListController::class, 'destroy'])->name('lists.destroy');
+Route::put('lists/{list}/members/{recipient}', [EmailListController::class, 'addMember'])->name('lists.members.store');
+Route::delete('lists/{list}/members/{recipient}', [EmailListController::class, 'removeMember'])->name('lists.members.destroy');
 
 Route::get('runs', [RunController::class, 'index'])->name('runs');
 Route::get('runs/{run}', [RunController::class, 'show'])->name('runs.show');

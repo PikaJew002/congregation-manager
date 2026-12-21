@@ -7,6 +7,7 @@ use App\Models\Team;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
 
@@ -66,8 +67,28 @@ class EmailRecipient extends Model
         return $this->hasMany(EmailDelivery::class);
     }
 
-    public function unsubscribeUrl(): string
+    /**
+     * Lists this contact was put on, including any they left
+     * (pivot unsubscribed_at).
+     *
+     * @return BelongsToMany<EmailList, $this>
+     */
+    public function lists(): BelongsToMany
     {
-        return route('email.unsubscribe', $this->unsubscribe_token);
+        return $this->belongsToMany(EmailList::class, 'email_list_recipient')
+            ->withPivot('unsubscribed_at')
+            ->withTimestamps();
+    }
+
+    /**
+     * The link to stop getting mail. With a run, the page offers to leave the
+     * lists that run went to; without one, only to stop all mail.
+     */
+    public function unsubscribeUrl(?EmailRun $run = null): string
+    {
+        return route('email.unsubscribe', array_filter([
+            'token' => $this->unsubscribe_token,
+            'run' => $run?->id,
+        ]));
     }
 }

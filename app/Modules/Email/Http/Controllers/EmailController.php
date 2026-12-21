@@ -7,11 +7,13 @@ use App\Mail\EmailSending;
 use App\Mail\MailChannels\EmailSendingNotReady;
 use App\Mail\MailChannels\MailChannelsException;
 use App\Models\Team;
+use App\Modules\Email\Actions\EmailAudience;
 use App\Modules\Email\Actions\PaceDeliveries;
 use App\Modules\Email\Actions\RenderEmail;
 use App\Modules\Email\Actions\SendEmailMessage;
 use App\Modules\Email\Http\Controllers\Concerns\ValidatesVariables;
 use App\Modules\Email\Models\Email;
+use App\Modules\Email\Models\EmailList;
 use App\Modules\Email\Models\EmailRecipient;
 use App\Modules\Email\Models\EmailRun;
 use App\Modules\Email\Models\EmailSetting;
@@ -19,6 +21,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -94,10 +97,14 @@ class EmailController extends Controller
 
     public function store(Request $request, Team $current_team, RenderEmail $renderer): RedirectResponse
     {
-        $email = Email::query()->create([
-            'team_id' => $current_team->id,
-            ...$this->validated($request, $current_team, $renderer),
-        ]);
+        [$attributes, $audience] = $this->validated($request, $current_team, $renderer);
+
+        $email = DB::transaction(function () use ($current_team, $attributes, $audience) {
+            $email = Email::query()->create(['team_id' => $current_team->id, ...$attributes]);
+            $this->saveAudience($email, $audience);
+
+            return $email;
+        });
 
         Inertia::flash('toast', ['type' => 'success', 'message' => $this->savedMessage($email, $current_team)]);
 
@@ -112,7 +119,12 @@ class EmailController extends Controller
             throw ValidationException::withMessages(['status' => __('This email has been sent. Duplicate it to send it again.')]);
         }
 
-        $email->update($this->validated($request, $current_team, $renderer));
+        [$attributes, $audience] = $this->validated($request, $current_team, $renderer);
+
+        DB::transaction(function () use ($email, $attributes, $audience) {
+            $email->update($attributes);
+            $this->saveAudience($email, $audience);
+        });
 
         Inertia::flash('toast', ['type' => 'success', 'message' => $this->savedMessage($email, $current_team)]);
 
@@ -141,6 +153,8 @@ class EmailController extends Controller
             'status' => 'draft',
             'send_at' => null,
         ])->save();
+        $copy->lists()->sync($email->lists()->pluck('email_lists.id'));
+        $copy->recipients()->sync($email->recipients()->pluck('email_recipients.id'));
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Copied. This copy is a draft until you schedule it.')]);
 
@@ -229,8 +243,8 @@ class EmailController extends Controller
 
     private function editor(Team $team, Email $email): Response
     {
-        $subscribers = EmailRecipient::query()->forTeam($team)->where('status', 'subscribed')->count();
         $settings = EmailSetting::forTeam($team);
+        $lists = EmailList::query()->forTeam($team)->with(['members' => fn ($query) => $query->select('email_recipients.id')])->orderBy('name')->get();
 
         return Inertia::render('email/Edit', [
             'email' => $email->exists ? $this->present($email, $team) : [...$this->present($email, $team), 'id' => null],
@@ -243,8 +257,15 @@ class EmailController extends Controller
                 ])->latest('scheduled_for')->limit(5)->get()
                 : [],
             'sendingProblem' => EmailSending::problem($team),
-            'subscribers' => $subscribers,
-            'estimatedMinutes' => PaceDeliveries::estimatedMinutes($subscribers),
+            // Who it can go to; the editor works out how many people the
+            // chosen lists and contacts reach, counting each person once.
+            'lists' => $lists->map(fn (EmailList $list) => [
+                'id' => $list->id,
+                'name' => $list->name,
+                'member_ids' => $list->members->modelKeys(),
+            ])->values(),
+            'contacts' => EmailRecipient::query()->forTeam($team)->orderBy('email')->get(['id', 'email', 'name', 'status']),
+            'secondsPerEmail' => (PaceDeliveries::MIN_GAP_SECONDS + PaceDeliveries::MAX_GAP_SECONDS) / 2,
             'dailyEmailLimit' => $team->daily_email_limit,
         ]);
     }
@@ -268,15 +289,17 @@ class EmailController extends Controller
             'send_time' => $email->send_time ? substr($email->send_time, 0, 5) : '09:00',
             'send_at' => $email->send_at?->setTimezone($team->localTimezone())->format(self::LOCAL_FORMAT),
             'next_send_at' => $next?->toIso8601String(),
+            'list_ids' => $email->exists ? app(EmailAudience::class)->listIds($email) : [],
+            'recipient_ids' => $email->exists ? app(EmailAudience::class)->recipientIds($email) : [],
         ];
     }
 
     /**
-     * The attributes to save, checked against each other: a scheduled email
-     * needs a time to go out, a working sending setup, and every placeholder
-     * it uses to have a value.
+     * The attributes to save and who it goes to, checked against each other:
+     * a scheduled email needs a time to go out, somebody to go to, a working
+     * sending setup, and every placeholder it uses to have a value.
      *
-     * @return array<string, mixed>
+     * @return array{0: array<string, mixed>, 1: array{list_ids: list<int>, recipient_ids: list<int>, new_addresses: list<string>}}
      */
     private function validated(Request $request, Team $team, RenderEmail $renderer): array
     {
@@ -291,8 +314,23 @@ class EmailController extends Controller
             'send_days.*' => ['integer', 'between:0,6'],
             'send_time' => ['nullable', 'date_format:H:i'],
             'send_at' => ['nullable', 'date_format:'.self::LOCAL_FORMAT],
+            'list_ids' => ['nullable', 'array'],
+            'list_ids.*' => ['integer', Rule::exists('email_lists', 'id')->where('team_id', $team->id)],
+            'recipient_ids' => ['nullable', 'array'],
+            'recipient_ids.*' => ['integer', Rule::exists('email_recipients', 'id')->where('team_id', $team->id)],
+            'new_addresses' => ['nullable', 'array', 'max:500'],
+            'new_addresses.*' => ['string', 'email', 'max:255'],
             ...$this->variableRules(),
-        ], $this->variableMessages());
+        ], [
+            ...$this->variableMessages(),
+            'new_addresses.*.email' => __(':input is not an email address.'),
+        ]);
+
+        $audience = [
+            'list_ids' => array_values(array_unique(array_map('intval', $data['list_ids'] ?? []))),
+            'recipient_ids' => array_values(array_unique(array_map('intval', $data['recipient_ids'] ?? []))),
+            'new_addresses' => array_values(array_unique(array_map(fn (string $address) => Str::lower(trim($address)), $data['new_addresses'] ?? []))),
+        ];
 
         $recurring = $data['send_mode'] === Email::RECURRING;
         $sendNow = ! $recurring && ($data['send_now'] ?? false);
@@ -319,6 +357,10 @@ class EmailController extends Controller
             }
         }
 
+        if ($status === 'scheduled' && $audience['list_ids'] === [] && $audience['recipient_ids'] === [] && $audience['new_addresses'] === []) {
+            $errors['recipients'] = __('Choose at least one list or person to send it to.');
+        }
+
         if ($status === 'scheduled' && ($problem = EmailSending::problem($team)) !== null) {
             $errors['status'] = __('This email cannot be scheduled yet. :problem', ['problem' => $problem]);
         }
@@ -336,7 +378,7 @@ class EmailController extends Controller
             throw ValidationException::withMessages($errors);
         }
 
-        return [
+        return [[
             'name' => $data['name'],
             'status' => $status,
             'send_mode' => $data['send_mode'],
@@ -346,7 +388,26 @@ class EmailController extends Controller
             'send_days' => $recurring ? $days : null,
             'send_time' => $recurring ? $data['send_time'] : null,
             'send_at' => $recurring ? null : $sendAt,
-        ];
+        ], $audience];
+    }
+
+    /**
+     * Point the email at its lists and contacts. A typed-in address becomes a
+     * contact on no list, so it gets delivery tracking and its own
+     * unsubscribe link; an address already in Contacts is used as it is.
+     *
+     * @param  array{list_ids: list<int>, recipient_ids: list<int>, new_addresses: list<string>}  $audience
+     */
+    private function saveAudience(Email $email, array $audience): void
+    {
+        $recipientIds = $audience['recipient_ids'];
+
+        foreach ($audience['new_addresses'] as $address) {
+            $recipientIds[] = EmailRecipient::query()->firstOrCreate(['team_id' => $email->team_id, 'email' => $address])->id;
+        }
+
+        $email->lists()->sync($audience['list_ids']);
+        $email->recipients()->sync(array_values(array_unique($recipientIds)));
     }
 
     /** When the email would go out next, or now when it has no time yet: what dates count from. */

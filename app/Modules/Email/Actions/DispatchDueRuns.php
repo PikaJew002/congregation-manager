@@ -6,7 +6,6 @@ use App\Mail\EmailSending;
 use App\Models\Team;
 use App\Modules\Email\Models\Email;
 use App\Modules\Email\Models\EmailDelivery;
-use App\Modules\Email\Models\EmailRecipient;
 use App\Modules\Email\Models\EmailRun;
 use App\Modules\Email\Models\EmailSetting;
 use App\Support\Modules\ModuleAccess;
@@ -16,8 +15,9 @@ use Illuminate\Support\Facades\DB;
 /**
  * Creates a run for each scheduled email when its send time comes: the
  * finished text, with variables and dates filled in, and one paced delivery
- * per subscriber in a new random order each time. Nothing is queued here;
- * email:send-due hands deliveries to the queue as they come due.
+ * per person it reaches (see EmailAudience) in a new random order each time.
+ * Nothing is queued here; email:send-due hands deliveries to the queue as
+ * they come due.
  */
 class DispatchDueRuns
 {
@@ -38,6 +38,7 @@ class DispatchDueRuns
         private ModuleAccess $access,
         private PaceDeliveries $pace,
         private RenderEmail $renderer,
+        private EmailAudience $audience,
     ) {}
 
     public function handle(?CarbonImmutable $now = null): int
@@ -72,7 +73,9 @@ class DispatchDueRuns
                 return;
             }
 
-            $recipients = EmailRecipient::query()->forTeam($team)->where('status', 'subscribed')->get()->shuffle()->values();
+            $listIds = $this->audience->listIds($email);
+            $recipientIds = $this->audience->recipientIds($email);
+            $recipients = $this->audience->query($team->id, $listIds, $recipientIds)->get()->shuffle()->values();
 
             // An email split across days would confuse people, so a send that
             // would take the day over the plan's limit is held back; the
@@ -88,7 +91,7 @@ class DispatchDueRuns
             // send everything overdue at once.
             $firstAt = $now->max($start)->utc();
 
-            DB::transaction(function () use ($email, $scheduledFor, $start, $variables, $recipients, $firstAt) {
+            DB::transaction(function () use ($email, $scheduledFor, $start, $variables, $recipients, $firstAt, $listIds, $recipientIds) {
                 $run = EmailRun::query()->create([
                     'team_id' => $email->team_id,
                     'email_id' => $email->id,
@@ -96,6 +99,8 @@ class DispatchDueRuns
                     'status' => 'scheduled',
                     'subject' => $this->renderer->resolve($email->subject, $variables, $start),
                     'body' => $this->renderer->resolve($email->body, $variables, $start),
+                    'list_ids' => $listIds,
+                    'recipient_ids' => $recipientIds,
                 ]);
 
                 $times = $this->pace->times($firstAt, $recipients->count());

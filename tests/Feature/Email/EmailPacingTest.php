@@ -25,7 +25,7 @@ use Tests\TestCase;
 
 class EmailPacingTest extends TestCase
 {
-    use RefreshDatabase;
+    use RefreshDatabase, SendsToEveryone;
 
     private const SUNDAY_NINE = '2026-11-01 09:00';
 
@@ -111,7 +111,7 @@ class EmailPacingTest extends TestCase
 
         $this->assertDatabaseCount('email_runs', 0);
         $card = app(EmailDashboard::class)->handle($team);
-        $this->assertSame('The email list is over the daily sending limit', $card['attention'][0]['title']);
+        $this->assertSame('An email is over the daily sending limit', $card['attention'][0]['title']);
     }
 
     public function test_send_due_queues_only_the_next_minute_and_only_once(): void
@@ -221,9 +221,10 @@ class EmailPacingTest extends TestCase
         $this->actingAs($owner)
             ->get(route('email.create', $team->slug))
             ->assertInertia(fn (Assert $page) => $page
-                ->where('subscribers', 61)
-                ->where('estimatedMinutes', 10)
+                ->has('lists.0.member_ids', 61)
+                ->where('secondsPerEmail', 10)
                 ->where('dailyEmailLimit', 100));
+        $this->assertSame(10, PaceDeliveries::estimatedMinutes(61));
     }
 
     private function readyTeam(): Team
@@ -231,7 +232,7 @@ class EmailPacingTest extends TestCase
         [$team] = $this->owner();
         $team->forceFill(TeamFactory::emailSendingAttributes())->save();
         $team->forceFill(['domain_checked_at' => CarbonImmutable::parse('2026-12-01')])->save();
-        Email::query()->create([
+        $this->toEveryone(Email::query()->create([
             'team_id' => $team->id,
             'name' => 'Weekly email',
             'status' => 'scheduled',
@@ -240,7 +241,7 @@ class EmailPacingTest extends TestCase
             'body' => 'Hello {{name}}',
             'send_days' => [CarbonImmutable::parse('2026-11-01')->dayOfWeek],
             'send_time' => '09:00',
-        ]);
+        ]));
 
         return $team;
     }
@@ -248,7 +249,7 @@ class EmailPacingTest extends TestCase
     private function subscribers(Team $team, int $count): void
     {
         foreach (range(1, $count) as $index) {
-            EmailRecipient::query()->create(['team_id' => $team->id, 'email' => "person{$index}@example.com", 'status' => 'subscribed']);
+            $this->onEveryone(EmailRecipient::query()->create(['team_id' => $team->id, 'email' => "person{$index}@example.com", 'status' => 'subscribed']));
         }
     }
 

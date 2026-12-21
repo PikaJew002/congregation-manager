@@ -8,6 +8,7 @@ use App\Mail\MailChannels\MailChannelsException;
 use App\Mail\Transport\MailChannelsTransport;
 use App\Models\Team;
 use App\Modules\Email\Models\EmailRecipient;
+use App\Modules\Email\Models\EmailRun;
 use App\Modules\Email\Models\EmailSetting;
 
 class SendEmailMessage
@@ -20,16 +21,18 @@ class SendEmailMessage
      * and {{unsubscribe_url}} are filled in here.
      *
      * @param  string  $campaign  Groups the messages of one send in MailChannels.
+     * @param  EmailRun|null  $run  The send this message is part of; its unsubscribe link offers to leave that run's lists.
      * @return array{message_id: string|null, request_id: string|null} MailChannels' ids for the message.
      *
      * @throws EmailSendingNotReady
      * @throws MailChannelsException
      */
-    public function handle(Team $team, EmailSetting $sender, string $subject, string $body, EmailRecipient $recipient, string $campaign): array
+    public function handle(Team $team, EmailSetting $sender, string $subject, string $body, EmailRecipient $recipient, string $campaign, ?EmailRun $run = null): array
     {
-        $rendered = $this->renderer->personalize($subject, $body, $recipient);
+        $unsubscribeUrl = $recipient->exists ? $recipient->unsubscribeUrl($run) : null;
+        $rendered = $this->renderer->personalize($subject, $body, $recipient, $unsubscribeUrl);
 
-        $sent = CongregationMailer::for($team)->html($rendered['html'], function ($message) use ($sender, $recipient, $rendered, $campaign) {
+        $sent = CongregationMailer::for($team)->html($rendered['html'], function ($message) use ($sender, $recipient, $rendered, $campaign, $unsubscribeUrl) {
             $message->to($recipient->email, $recipient->name)
                 ->from($sender->from_address, $sender->from_name)
                 ->subject($rendered['subject'])
@@ -42,8 +45,8 @@ class SendEmailMessage
             $headers = $message->getSymfonyMessage()->getHeaders();
             $headers->addTextHeader(MailChannelsTransport::CAMPAIGN_HEADER, $campaign);
 
-            if ($recipient->exists) {
-                $headers->addTextHeader('List-Unsubscribe', '<'.$recipient->unsubscribeUrl().'>');
+            if ($unsubscribeUrl !== null) {
+                $headers->addTextHeader('List-Unsubscribe', '<'.$unsubscribeUrl.'>');
                 $headers->addTextHeader('List-Unsubscribe-Post', 'List-Unsubscribe=One-Click');
             }
         });

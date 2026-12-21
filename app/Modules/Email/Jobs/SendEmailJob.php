@@ -100,10 +100,17 @@ class SendEmailJob implements ShouldQueue
             return;
         }
 
+        if (! $delivery->run->stillReaches($delivery->recipient)) {
+            $delivery->update(['status' => 'cancelled', 'error' => 'Left the list before this email went out.']);
+            $this->refreshRun($delivery);
+
+            return;
+        }
+
         $run = $delivery->run;
 
         try {
-            $ids = $sender->handle($run->team, EmailSetting::forTeam($run->team), $run->subject, $run->body, $delivery->recipient, 'email-run-'.$run->id);
+            $ids = $sender->handle($run->team, EmailSetting::forTeam($run->team), $run->subject, $run->body, $delivery->recipient, 'email-run-'.$run->id, $run);
         } catch (EmailSendingNotReady|AccountProblem $exception) {
             // Nothing else will go through either: stop the run until someone
             // fixes the account, and leave this delivery pending.

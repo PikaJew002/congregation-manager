@@ -50,8 +50,8 @@ class EmailServiceProvider extends ServiceProvider
         })->where('path', '.*');
 
         Route::middleware('web')->group(function () {
-            Route::get('unsubscribe/{token}', [UnsubscribeController::class, 'show'])->name('email.unsubscribe');
-            Route::post('unsubscribe/{token}', [UnsubscribeController::class, 'store'])->name('email.unsubscribe.store');
+            Route::get('unsubscribe/{token}/{run?}', [UnsubscribeController::class, 'show'])->whereNumber('run')->name('email.unsubscribe');
+            Route::post('unsubscribe/{token}/{run?}', [UnsubscribeController::class, 'store'])->whereNumber('run')->name('email.unsubscribe.store');
         });
     }
 }

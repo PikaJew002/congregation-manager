@@ -23,7 +23,7 @@ use Tests\TestCase;
 
 class EmailTest extends TestCase
 {
-    use RefreshDatabase;
+    use RefreshDatabase, SendsToEveryone;
 
     public function test_members_without_a_grant_cannot_open_the_list(): void
     {
@@ -162,7 +162,7 @@ class EmailTest extends TestCase
         Http::assertSent(fn ($request) => $request['campaign_id'] === 'email-run-'.$run->id
             && $request['subject'] === 'Hello friend'
             && $request['transactional'] === false
-            && $request['headers']['List-Unsubscribe'] === '<'.$recipient->unsubscribeUrl().'>');
+            && $request['headers']['List-Unsubscribe'] === '<'.$recipient->unsubscribeUrl($run).'>');
     }
 
     public function test_the_from_address_must_be_on_the_sending_domain(): void
@@ -266,8 +266,8 @@ class EmailTest extends TestCase
         [$team] = $this->owner();
         $this->readyToSend($team);
         $this->sundayNine($team);
-        EmailRecipient::query()->create(['team_id' => $team->id, 'email' => 'a@example.com', 'status' => 'subscribed']);
-        EmailRecipient::query()->create(['team_id' => $team->id, 'email' => 'b@example.com', 'status' => 'unsubscribed', 'unsubscribed_at' => now()]);
+        $this->onEveryone(EmailRecipient::query()->create(['team_id' => $team->id, 'email' => 'a@example.com', 'status' => 'subscribed']));
+        $this->onEveryone(EmailRecipient::query()->create(['team_id' => $team->id, 'email' => 'b@example.com', 'status' => 'unsubscribed', 'unsubscribed_at' => now()]));
 
         $this->travelTo(CarbonImmutable::parse('2026-11-01 09:05', 'America/New_York'));
 
@@ -301,7 +301,7 @@ class EmailTest extends TestCase
         Http::fake();
         [$team] = $this->owner();
         $this->sundayNine($team);
-        EmailRecipient::query()->create(['team_id' => $team->id, 'email' => 'a@example.com', 'status' => 'subscribed']);
+        $this->onEveryone(EmailRecipient::query()->create(['team_id' => $team->id, 'email' => 'a@example.com', 'status' => 'subscribed']));
 
         $this->travelTo(CarbonImmutable::parse('2026-11-01 09:05', 'America/New_York'));
         $this->artisan('email:dispatch-due')->assertSuccessful();
@@ -320,7 +320,7 @@ class EmailTest extends TestCase
         [$team] = $this->owner();
         $this->readyToSend($team);
         $this->sundayNine($team);
-        EmailRecipient::query()->create(['team_id' => $team->id, 'email' => 'a@example.com', 'status' => 'subscribed']);
+        $this->onEveryone(EmailRecipient::query()->create(['team_id' => $team->id, 'email' => 'a@example.com', 'status' => 'subscribed']));
         $team->forceFill(['domain_checked_at' => CarbonImmutable::parse('2026-10-30 09:00', 'America/New_York')])->save();
 
         $this->travelTo(CarbonImmutable::parse('2026-11-01 09:05', 'America/New_York'));
@@ -339,7 +339,7 @@ class EmailTest extends TestCase
         [$team] = $this->owner();
         $this->readyToSend($team);
         $this->sundayNine($team);
-        EmailRecipient::query()->create(['team_id' => $team->id, 'email' => 'a@example.com', 'status' => 'subscribed']);
+        $this->onEveryone(EmailRecipient::query()->create(['team_id' => $team->id, 'email' => 'a@example.com', 'status' => 'subscribed']));
         $team->forceFill(['domain_checked_at' => CarbonImmutable::parse('2026-11-01 07:00', 'America/New_York')])->save();
 
         $this->travelTo(CarbonImmutable::parse('2026-11-01 09:05', 'America/New_York'));
@@ -360,6 +360,7 @@ class EmailTest extends TestCase
             'body' => 'Join us',
             'send_days' => [5],
             'send_time' => '09:00',
+            'list_ids' => [$this->everyone($team)->id],
         ];
 
         $this->actingAs($owner)
@@ -472,7 +473,7 @@ class EmailTest extends TestCase
      */
     private function sundayNine(Team $team, array $attributes = []): Email
     {
-        return Email::query()->create([
+        return $this->toEveryone(Email::query()->create([
             'team_id' => $team->id,
             'name' => 'Weekly email',
             'status' => 'scheduled',
@@ -482,7 +483,7 @@ class EmailTest extends TestCase
             'send_days' => [0],
             'send_time' => '09:00',
             ...$attributes,
-        ]);
+        ]));
     }
 
     private function readyToSend(Team $team): void

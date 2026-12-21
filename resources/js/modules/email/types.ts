@@ -13,7 +13,27 @@ export type EmailRecipient = {
     status_reason: string | null;
     unsubscribed_at: string | null;
     created_at: string;
+    /** Lists this contact was put on; left_at is set if they unsubscribed from it. */
+    lists?: { id: number; left_at: string | null }[];
 };
+
+export type EmailList = {
+    id: number;
+    name: string;
+    description: string | null;
+    /** People who get emails sent to it now. */
+    members_count: number;
+    emails_count: number;
+};
+
+/** A list as the email editor sees it: who it reaches now. */
+export type AudienceList = {
+    id: number;
+    name: string;
+    member_ids: number[];
+};
+
+export type Contact = Pick<EmailRecipient, 'id' | 'email' | 'name' | 'status'>;
 
 export type EmailVariable = {
     key: string;
@@ -38,6 +58,8 @@ export type Email = {
     send_at: string | null;
     next_send_at: string | null;
     last_sent_at?: string | null;
+    list_ids: number[];
+    recipient_ids: number[];
 };
 
 export type EmailSettings = {
