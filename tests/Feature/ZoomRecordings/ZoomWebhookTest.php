@@ -14,6 +14,7 @@ use App\Support\Modules\ModuleAccess;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -100,6 +101,33 @@ class ZoomWebhookTest extends TestCase
             TranscodeAndUpload::class,
             UpdateManifest::class,
         ]);
+    }
+
+    public function test_a_real_length_zoom_download_url_is_stored(): void
+    {
+        Bus::fake();
+        $team = $this->team();
+        ZoomRecordingSetting::forTeam($team)->update(['webhook_secret' => 'top-secret']);
+        // Zoom's webhook_download URLs are about 485 characters: too long for a VARCHAR(255).
+        $url = 'https://us02web.zoom.us/rec/webhook_download/'.str_repeat('a', 100).'/'.str_repeat('b', 340);
+
+        $this->signed($team, [
+            'event' => 'recording.completed',
+            'download_token' => 'token',
+            'payload' => ['object' => [
+                'uuid' => 'meeting-long-url',
+                'recording_files' => [[
+                    'id' => 'file-long',
+                    'file_type' => 'MP4',
+                    'recording_type' => 'shared_screen_with_speaker_view',
+                    'download_url' => $url,
+                ]],
+            ]],
+        ])->assertOk();
+
+        $this->assertSame($url, ZoomRecording::query()->sole()->download_url);
+        // SQLite ignores VARCHAR lengths, so check the column type MySQL will enforce.
+        $this->assertSame('text', Schema::getColumnType('zoom_recordings', 'download_url'));
     }
 
     public function test_a_start_time_with_an_offset_is_stored_as_utc(): void
