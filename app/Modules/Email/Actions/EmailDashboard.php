@@ -15,6 +15,8 @@ use Carbon\CarbonImmutable;
  */
 class EmailDashboard
 {
+    public function __construct(private EmailAudience $audience) {}
+
     /**
      * @return array<string, mixed> The card, shaped as ProvidesDashboard describes.
      */
@@ -76,10 +78,13 @@ class EmailDashboard
             ];
         }
 
-        if ($scheduled->isNotEmpty() && $subscribers > $team->daily_email_limit) {
+        $reach = $scheduled->mapWithKeys(fn (Email $email) => [$email->id => $this->audience->count($email)]);
+        $largest = $scheduled->sortByDesc(fn (Email $email) => $reach[$email->id])->first();
+
+        if ($largest && $reach[$largest->id] > $team->daily_email_limit) {
             $attention[] = [
-                'title' => 'The email list is over the daily sending limit',
-                'detail' => "{$subscribers} subscribers, but the MailChannels plan allows {$team->daily_email_limit} a day. Emails will not go out until the limit is raised.",
+                'title' => 'An email is over the daily sending limit',
+                'detail' => "“{$largest->name}” goes to {$reach[$largest->id]} people, but the MailChannels plan allows {$team->daily_email_limit} a day. It will not go out until the limit is raised.",
                 'href' => route('teams.edit', $team->slug),
                 'tone' => 'danger',
             ];
@@ -89,11 +94,13 @@ class EmailDashboard
             $attention[] = $removed + ['href' => route('email.recipients', $team->slug)];
         }
 
-        if ($scheduled->isNotEmpty() && $subscribers === 0) {
+        $unreached = $scheduled->first(fn (Email $email) => $reach[$email->id] === 0);
+
+        if ($unreached) {
             $attention[] = [
-                'title' => 'Nobody is on the email list',
-                'detail' => 'An email is scheduled, but nobody will get it.',
-                'href' => route('email.recipients', $team->slug),
+                'title' => 'A scheduled email reaches nobody',
+                'detail' => "“{$unreached->name}” is scheduled, but nobody on its lists or among its people will get it.",
+                'href' => route('email.edit', [$team->slug, $unreached]),
                 'tone' => 'warning',
             ];
         }

@@ -4,6 +4,7 @@ namespace App\Modules\Email\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Models\Team;
+use App\Modules\Email\Models\EmailList;
 use App\Modules\Email\Models\EmailRecipient;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -14,14 +15,30 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * The congregation's one email list. Every email goes to everyone subscribed.
+ * Contacts: every address the congregation emails, once each, and the lists
+ * they are on. A contact's status says whether they get any mail at all;
+ * each email goes to the lists and contacts chosen for it.
  */
 class RecipientController extends Controller
 {
     public function index(Team $current_team): Response
     {
         return Inertia::render('email/Recipients', [
-            'recipients' => EmailRecipient::query()->forTeam($current_team)->orderBy('email')->get(),
+            'recipients' => EmailRecipient::query()->forTeam($current_team)
+                ->with(['lists' => fn ($query) => $query->select('email_lists.id')])
+                ->orderBy('email')
+                ->get()
+                ->map(fn (EmailRecipient $recipient) => [
+                    ...$recipient->only(['id', 'email', 'name', 'status', 'status_reason', 'unsubscribed_at', 'created_at']),
+                    'lists' => $recipient->lists->map(fn (EmailList $list) => [
+                        'id' => $list->id,
+                        'left_at' => $list->getRelation('pivot')->getAttribute('unsubscribed_at'),
+                    ])->values(),
+                ]),
+            'lists' => EmailList::query()->forTeam($current_team)
+                ->withCount(['members', 'emails'])
+                ->orderBy('name')
+                ->get(['id', 'name', 'description']),
         ]);
     }
 
@@ -29,7 +46,9 @@ class RecipientController extends Controller
     {
         $data = $request->validate([
             'entries' => ['required', 'string'],
+            'list_id' => ['nullable', 'integer', Rule::exists('email_lists', 'id')->where('team_id', $current_team->id)],
         ]);
+        $list = isset($data['list_id']) ? EmailList::query()->forTeam($current_team)->whereKey($data['list_id'])->first() : null;
 
         foreach (explode("\n", str_replace(["\r\n", "\r"], "\n", $data['entries'])) as $line) {
             $line = trim($line);
@@ -52,9 +71,13 @@ class RecipientController extends Controller
             }
 
             $recipient->save();
+
+            // Adding someone to a list again puts them back on it, even if
+            // they had left it.
+            $list?->recipients()->syncWithoutDetaching([$recipient->id => ['unsubscribed_at' => null]]);
         }
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Recipients saved.')]);
+        Inertia::flash('toast', ['type' => 'success', 'message' => $list ? __('Contacts saved and added to :list.', ['list' => $list->name]) : __('Contacts saved.')]);
 
         return back();
     }

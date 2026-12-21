@@ -29,7 +29,7 @@ class EmailModule implements ModuleDefinition, ProvidesDashboard
     {
         return [
             ['title' => 'Emails', 'route' => 'email.index'],
-            ['title' => 'Email list', 'route' => 'email.recipients'],
+            ['title' => 'Contacts & lists', 'route' => 'email.recipients'],
             ['title' => 'Sent', 'route' => 'email.runs'],
             ['title' => 'Sender & variables', 'route' => 'email.settings'],
         ];

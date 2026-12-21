@@ -4,6 +4,7 @@ namespace App\Modules\Email\Models;
 
 use App\Models\Concerns\BelongsToTeam;
 use App\Models\Team;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -19,6 +20,8 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $paused_at
  * @property string $subject
  * @property string $body
+ * @property list<int>|null $list_ids The lists it went to; null on runs from before lists.
+ * @property list<int>|null $recipient_ids Contacts it went to one by one.
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read Email|null $email
@@ -40,6 +43,8 @@ class EmailRun extends Model
         'paused_at',
         'subject',
         'body',
+        'list_ids',
+        'recipient_ids',
     ];
 
     protected function casts(): array
@@ -47,6 +52,8 @@ class EmailRun extends Model
         return [
             'scheduled_for' => 'datetime',
             'paused_at' => 'datetime',
+            'list_ids' => 'array',
+            'recipient_ids' => 'array',
         ];
     }
 
@@ -74,5 +81,40 @@ class EmailRun extends Model
     public function deliveries(): HasMany
     {
         return $this->hasMany(EmailDelivery::class);
+    }
+
+    /**
+     * Whether this run still means to reach the contact: they were chosen one
+     * by one, or are still on one of its lists. Runs from before lists went
+     * to everyone.
+     */
+    public function stillReaches(EmailRecipient $recipient): bool
+    {
+        if ($this->list_ids === null) {
+            return true;
+        }
+
+        if (in_array($recipient->id, $this->recipient_ids ?? [], true)) {
+            return true;
+        }
+
+        return $recipient->lists()
+            ->whereIn('email_lists.id', $this->list_ids)
+            ->wherePivotNull('unsubscribed_at')
+            ->exists();
+    }
+
+    /**
+     * Lists this run went to that the contact is still on.
+     *
+     * @return Collection<int, EmailList>
+     */
+    public function listsFor(EmailRecipient $recipient): Collection
+    {
+        return $recipient->lists()
+            ->whereIn('email_lists.id', $this->list_ids ?? [])
+            ->wherePivotNull('unsubscribed_at')
+            ->orderBy('name')
+            ->get();
     }
 }

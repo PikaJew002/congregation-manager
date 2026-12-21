@@ -110,15 +110,18 @@ class RenderEmail
     }
 
     /**
-     * One person's copy of a run's finished text.
+     * One person's copy of a run's finished text. The unsubscribe link
+     * defaults to the contact's own, which only offers to stop all mail.
      *
      * @return array{subject: string, text: string, html: string}
      */
-    public function personalize(string $subject, string $body, EmailRecipient $recipient): array
+    public function personalize(string $subject, string $body, EmailRecipient $recipient, ?string $unsubscribeUrl = null): array
     {
+        $unsubscribeUrl ??= $recipient->unsubscribe_token ? $recipient->unsubscribeUrl() : '#unsubscribe';
+
         $replace = [
             '{{name}}' => $recipient->name ?: 'friend',
-            '{{unsubscribe_url}}' => $recipient->unsubscribe_token ? $recipient->unsubscribeUrl() : '#unsubscribe',
+            '{{unsubscribe_url}}' => $unsubscribeUrl,
         ];
 
         $subject = strtr($subject, $replace);
