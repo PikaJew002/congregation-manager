@@ -2,6 +2,7 @@
 import { Form, Head, router, usePage } from '@inertiajs/vue3';
 import { Pencil, Trash2, X } from '@lucide/vue';
 import { computed, ref } from 'vue';
+import type { VNode } from 'vue';
 import Heading from '@/components/Heading.vue';
 import InputError from '@/components/InputError.vue';
 import { Badge } from '@/components/ui/badge';
@@ -46,6 +47,7 @@ let search = ref('');
 // 'all', 'none' (on no list), or a list id.
 let listFilter = ref<string>('all');
 let editingList = ref<number | null>(null);
+let editingContact = ref<number | null>(null);
 
 const selectClass =
     'h-9 rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30';
@@ -83,6 +85,10 @@ let filteredRecipients = computed(() => {
     });
 });
 
+const focusInput = (vnode: VNode) => {
+    (vnode.el as HTMLInputElement | null)?.focus();
+};
+
 const listsNotOn = (recipient: EmailRecipient) => {
     const on = new Set(
         (recipient.lists ?? [])
@@ -98,8 +104,9 @@ const setStatus = (
     status: EmailRecipient['status'],
 ) => {
     router.visit(update([teamSlug.value, recipient.id]), {
-        data: { name: recipient.name, status },
+        data: { status },
         preserveScroll: true,
+        preserveState: true,
     });
 };
 
@@ -114,6 +121,7 @@ const removeRecipient = (recipient: EmailRecipient) => {
 
     router.visit(destroy([teamSlug.value, recipient.id]), {
         preserveScroll: true,
+        preserveState: true,
     });
 };
 
@@ -128,12 +136,14 @@ const addToList = (recipient: EmailRecipient, event: Event) => {
 
     router.visit(addMember([teamSlug.value, listId, recipient.id]), {
         preserveScroll: true,
+        preserveState: true,
     });
 };
 
 const takeOffList = (recipient: EmailRecipient, listId: number) => {
     router.visit(removeMember([teamSlug.value, listId, recipient.id]), {
         preserveScroll: true,
+        preserveState: true,
     });
 };
 
@@ -149,6 +159,12 @@ const deleteList = (list: EmailList) => {
 
     router.visit(destroyList([teamSlug.value, list.id]), {
         preserveScroll: true,
+        preserveState: true,
+        onSuccess: () => {
+            if (listFilter.value === String(list.id)) {
+                listFilter.value = 'all';
+            }
+        },
     });
 };
 </script>
@@ -387,7 +403,69 @@ const deleteList = (list: EmailList) => {
                                 {{ recipient.email }}
                             </td>
                             <td class="px-4 py-2">
-                                {{ recipient.name ?? '—' }}
+                                <Form
+                                    v-if="editingContact === recipient.id"
+                                    v-bind="
+                                        update.form([teamSlug, recipient.id])
+                                    "
+                                    class="min-w-48 space-y-2"
+                                    :options="{ preserveScroll: true }"
+                                    @success="editingContact = null"
+                                    @keydown.esc="editingContact = null"
+                                    v-slot="{ errors, processing }"
+                                >
+                                    <Input
+                                        name="name"
+                                        :default-value="recipient.name ?? ''"
+                                        maxlength="255"
+                                        placeholder="Name"
+                                        :aria-label="`Name for ${recipient.email}`"
+                                        @vue:mounted="focusInput"
+                                    />
+                                    <InputError :message="errors.name" />
+                                    <div class="flex gap-2">
+                                        <Button
+                                            type="submit"
+                                            size="sm"
+                                            :disabled="processing"
+                                        >
+                                            Save
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="ghost"
+                                            @click="editingContact = null"
+                                        >
+                                            Cancel
+                                        </Button>
+                                    </div>
+                                </Form>
+                                <div
+                                    v-else-if="recipient.name"
+                                    class="flex items-center gap-1"
+                                >
+                                    {{ recipient.name }}
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        :aria-label="`Edit the name for ${recipient.email}`"
+                                        @click="editingContact = recipient.id"
+                                    >
+                                        <Pencil class="h-4 w-4" />
+                                    </Button>
+                                </div>
+                                <Button
+                                    v-else
+                                    variant="ghost"
+                                    size="sm"
+                                    class="-ml-3 text-muted-foreground"
+                                    :aria-label="`Add a name for ${recipient.email}`"
+                                    @click="editingContact = recipient.id"
+                                >
+                                    <Pencil class="h-4 w-4" />
+                                    Add name
+                                </Button>
                             </td>
                             <td class="px-4 py-2">
                                 <div class="flex flex-wrap items-center gap-1">

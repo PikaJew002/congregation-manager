@@ -82,26 +82,40 @@ class RecipientController extends Controller
         return back();
     }
 
+    /**
+     * Change a contact's name, their status, or both. A name on its own leaves
+     * the status alone, so naming someone who unsubscribed or bounced does not
+     * touch when or why.
+     */
     public function update(Request $request, Team $current_team, EmailRecipient $recipient): RedirectResponse
     {
         abort_unless($recipient->team_id === $current_team->id, 404);
 
         $data = $request->validate([
-            'name' => ['nullable', 'string', 'max:255'],
-            'status' => ['required', Rule::in(['subscribed', 'unsubscribed'])],
+            'name' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'status' => ['sometimes', 'required', Rule::in(['subscribed', 'unsubscribed'])],
         ]);
 
-        if ($recipient->status === 'complained' && $data['status'] === 'subscribed') {
+        $status = $data['status'] ?? null;
+
+        if ($recipient->status === 'complained' && $status === 'subscribed') {
             throw ValidationException::withMessages(['status' => __('This person reported an email as spam. If they ask to get it again, remove them and add them again.')]);
         }
 
-        $recipient->update([
-            'name' => $data['name'] ?? null,
-            'status' => $data['status'],
-            'status_reason' => null,
-            'soft_bounce_count' => 0,
-            'unsubscribed_at' => $data['status'] === 'unsubscribed' ? now() : null,
-        ]);
+        if (array_key_exists('name', $data)) {
+            $recipient->name = $data['name'];
+        }
+
+        if ($status !== null) {
+            $recipient->fill([
+                'status' => $status,
+                'status_reason' => null,
+                'soft_bounce_count' => 0,
+                'unsubscribed_at' => $status === 'unsubscribed' ? now() : null,
+            ]);
+        }
+
+        $recipient->save();
 
         return back();
     }
