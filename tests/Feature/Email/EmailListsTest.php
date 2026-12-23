@@ -243,6 +243,39 @@ class EmailListsTest extends TestCase
         $this->assertSame(2, EmailRecipient::query()->count());
     }
 
+    public function test_a_contact_can_be_named_later_without_changing_their_status(): void
+    {
+        [$team, $owner] = $this->owner();
+        $this->actingAs($owner);
+        $person = $this->contact($team, 'a@example.com');
+        $left = $this->contact($team, 'b@example.com', [], 'unsubscribed');
+        $left->update(['unsubscribed_at' => '2026-11-01 09:00:00']);
+        $reported = $this->contact($team, 'c@example.com', [], 'complained');
+        $reported->update(['status_reason' => 'Marked as spam', 'soft_bounce_count' => 2]);
+
+        foreach ([$person, $left, $reported] as $contact) {
+            $this->patch(route('email.recipients.update', [$team->slug, $contact]), ['name' => 'Ann Levy'])->assertSessionHasNoErrors();
+            $this->assertSame('Ann Levy', $contact->fresh()->name);
+        }
+
+        $this->assertSame('subscribed', $person->fresh()->status);
+        $this->assertSame('unsubscribed', $left->fresh()->status);
+        $this->assertSame('2026-11-01 09:00:00', $left->fresh()->unsubscribed_at->toDateTimeString());
+        $this->assertSame('complained', $reported->fresh()->status);
+        $this->assertSame('Marked as spam', $reported->fresh()->status_reason);
+        $this->assertSame(2, $reported->fresh()->soft_bounce_count);
+
+        // Changing only the status keeps the name; a blank name clears it.
+        $this->patch(route('email.recipients.update', [$team->slug, $person]), ['status' => 'unsubscribed'])->assertSessionHasNoErrors();
+        $this->assertSame('Ann Levy', $person->fresh()->name);
+        $this->assertSame('unsubscribed', $person->fresh()->status);
+        $this->patch(route('email.recipients.update', [$team->slug, $person]), ['name' => ''])->assertSessionHasNoErrors();
+        $this->assertNull($person->fresh()->name);
+
+        $theirs = $this->contact(Team::factory()->create(), 'd@example.com');
+        $this->patch(route('email.recipients.update', [$team->slug, $theirs]), ['name' => 'Mine'])->assertNotFound();
+    }
+
     public function test_another_congregations_lists_cannot_be_touched(): void
     {
         [$team, $owner] = $this->owner();
