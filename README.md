@@ -56,6 +56,12 @@ Create a MySQL database. Create an R2 bucket for public recordings and, if you w
 
 Weekly email uses the `mailchannels` mailer even when `MAIL_MAILER` stays `log`. Set `MAILCHANNELS_API_KEY`, `MAILCHANNELS_DKIM_DOMAIN`, `MAILCHANNELS_DKIM_SELECTOR`, and `MAILCHANNELS_DKIM_PRIVATE_KEY`. Publish the matching DKIM TXT record at `{selector}._domainkey.{domain}`. Add the MailChannels domain lockdown TXT record (`_mailchannels`) so only this account can send for that domain.
 
+## Congregation logos
+
+An owner or super admin adds the logo in the congregation's settings. `LogoFinisher` turns it into one PNG with its margins trimmed, on a backdrop it can be read on unless it is a badge with its own, so pages only have to size it. SVGs are converted in the browser and never reach the server. Logos are kept in `R2_FILES_BUCKET` under `logos/` and served to anyone from `/logos/{name}.png`. PHP needs the GD extension with WebP support.
+
+The theme color beside it colors buttons and links on the public pages. `lib/themeColor.ts` works out readable shades for light and dark mode.
+
 ## Zoom recordings
 
 1. In Zoom Marketplace, create an app that can send webhooks. Event subscriptions need `endpoint.url_validation` and `recording.completed`.

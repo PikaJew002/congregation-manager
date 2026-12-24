@@ -22,6 +22,8 @@ use Illuminate\Support\Str;
  * @property string $name
  * @property string $slug
  * @property string $timezone
+ * @property array{name: string, width: int, height: int, backdrop: string|null}|null $logo
+ * @property string|null $theme_color
  * @property bool $is_personal
  * @property string|null $mailchannels_api_key
  * @property string|null $mailchannels_account_id
@@ -195,6 +197,7 @@ class Team extends Model
     {
         return [
             'is_personal' => 'boolean',
+            'logo' => 'array',
             'mailchannels_api_key' => 'encrypted',
             'dkim_dns_record' => 'array',
             'domain_check' => 'array',

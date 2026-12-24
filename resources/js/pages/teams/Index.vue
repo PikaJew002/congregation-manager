@@ -2,6 +2,7 @@
 import { Head, Link } from '@inertiajs/vue3';
 import { Eye, LogOut, Pencil, Plus } from '@lucide/vue';
 import { ref } from 'vue';
+import CongregationMark from '@/components/CongregationMark.vue';
 import CreateTeamModal from '@/components/CreateTeamModal.vue';
 import Heading from '@/components/Heading.vue';
 import LeaveTeamModal from '@/components/LeaveTeamModal.vue';
@@ -72,6 +73,11 @@ defineOptions({
                 class="flex items-center justify-between gap-4 rounded-lg border p-4"
             >
                 <div class="flex items-center gap-4">
+                    <CongregationMark
+                        :name="team.name"
+                        :logo="team.logo"
+                        class="size-10"
+                    />
                     <div>
                         <div class="flex items-center gap-2">
                             <span class="font-medium">{{ team.name }}</span>

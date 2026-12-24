@@ -2,6 +2,7 @@
 import { router, usePage } from '@inertiajs/vue3';
 import { Check, ChevronsUpDown, Plus, Users } from '@lucide/vue';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
+import CongregationMark from '@/components/CongregationMark.vue';
 import CreateTeamModal from '@/components/CreateTeamModal.vue';
 import { Button } from '@/components/ui/button';
 import {
@@ -148,6 +149,11 @@ onUnmounted(() => {
                 :class="teamItemClass"
                 @click="switchTeam(team)"
             >
+                <CongregationMark
+                    :name="team.name"
+                    :logo="team.logo"
+                    class="size-6 text-[10px]"
+                />
                 {{ team.name }}
                 <Check
                     v-if="currentTeam?.id === team.id"

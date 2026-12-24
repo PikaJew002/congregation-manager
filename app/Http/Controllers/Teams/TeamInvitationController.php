@@ -11,6 +11,7 @@ use App\Models\Team;
 use App\Models\TeamInvitation;
 use App\Models\User;
 use App\Notifications\Teams\TeamInvitation as TeamInvitationNotification;
+use App\Support\Logos\CongregationLogo;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -92,6 +93,7 @@ class TeamInvitationController extends Controller
         if ($user && strcasecmp($user->email, $invitation->email) === 0) {
             return Inertia::render('invitations/Show', [
                 'invitation' => $this->invitationPayload($invitation),
+                'congregation' => CongregationLogo::congregation($invitation->team),
                 'canAccept' => true,
             ]);
         }
@@ -100,6 +102,7 @@ class TeamInvitationController extends Controller
 
         return Inertia::render('invitations/Show', [
             'invitation' => $this->invitationPayload($invitation),
+            'congregation' => CongregationLogo::congregation($invitation->team),
             'canAccept' => false,
             'accountExists' => $accountExists,
         ]);
