@@ -47,9 +47,8 @@ const names = (lists: string[]) =>
     <div class="flex flex-col gap-6 text-center">
         <template v-if="unsubscribed">
             <p class="text-sm text-muted-foreground">
-                <strong class="text-foreground">{{ email }}</strong> has been
-                unsubscribed and won't receive emails from {{ sender }}
-                anymore.
+                You're unsubscribed. You won't get emails from {{ sender }} at
+                <strong class="text-foreground">{{ email }}</strong> anymore.
             </p>
             <p class="text-sm text-muted-foreground">
                 Changed your mind? Contact {{ sender }} and ask to be added
@@ -62,9 +61,8 @@ const names = (lists: string[]) =>
                 v-if="left.length > 0"
                 class="rounded-lg bg-muted/40 p-4 text-sm text-muted-foreground"
             >
-                <strong class="text-foreground">{{ email }}</strong> is off
-                {{ names(left) }}. You may still get other emails from
-                {{ sender }}.
+                You're off {{ names(left) }}. You may still get other emails
+                from {{ sender }}.
             </p>
 
             <template v-if="lists.length > 0">
@@ -89,7 +87,7 @@ const names = (lists: string[]) =>
                 v-else-if="left.length === 0"
                 class="text-sm text-muted-foreground"
             >
-                Stop sending emails from {{ sender }} to
+                Do you want to stop getting emails from {{ sender }} at
                 <strong class="text-foreground">{{ email }}</strong
                 >?
             </p>
