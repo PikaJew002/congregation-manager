@@ -3,8 +3,11 @@ import { Form, Head } from '@inertiajs/vue3';
 import { computed } from 'vue';
 import { Button } from '@/components/ui/button';
 import { store } from '@/routes/email/unsubscribe';
+import type { PageCongregation } from '@/types';
 
 const props = defineProps<{
+    /** Null when the congregation has been deleted. */
+    congregation: PageCongregation | null;
     token: string;
     run: number | null;
     email: string;
@@ -16,11 +19,13 @@ const props = defineProps<{
 }>();
 
 defineOptions({
-    layout: {
-        title: 'Email',
-        description: 'Manage your subscription',
-    },
+    layout: (props: { congregation: PageCongregation | null }) => ({
+        title: props.congregation?.name ?? 'Email',
+        description: 'Manage your email subscription',
+    }),
 });
+
+const sender = computed(() => props.congregation?.name ?? 'the congregation');
 
 let action = computed(() =>
     store.form(
@@ -42,12 +47,11 @@ const names = (lists: string[]) =>
     <div class="flex flex-col gap-6 text-center">
         <template v-if="unsubscribed">
             <p class="text-sm text-muted-foreground">
-                <strong class="text-foreground">{{ email }}</strong> has been
-                unsubscribed and won't receive emails from the congregation
-                anymore.
+                You're unsubscribed. You won't get emails from {{ sender }} at
+                <strong class="text-foreground">{{ email }}</strong> anymore.
             </p>
             <p class="text-sm text-muted-foreground">
-                Changed your mind? Contact the congregation and ask to be added
+                Changed your mind? Contact {{ sender }} and ask to be added
                 back.
             </p>
         </template>
@@ -57,9 +61,8 @@ const names = (lists: string[]) =>
                 v-if="left.length > 0"
                 class="rounded-lg bg-muted/40 p-4 text-sm text-muted-foreground"
             >
-                <strong class="text-foreground">{{ email }}</strong> is off
-                {{ names(left) }}. You may still get other emails from the
-                congregation.
+                You're off {{ names(left) }}. You may still get other emails
+                from {{ sender }}.
             </p>
 
             <template v-if="lists.length > 0">
@@ -70,7 +73,11 @@ const names = (lists: string[]) =>
                 </p>
                 <Form v-bind="action" v-slot="{ processing }">
                     <input type="hidden" name="scope" value="lists" />
-                    <Button type="submit" class="w-full" :disabled="processing">
+                    <Button
+                        type="submit"
+                        class="h-auto min-h-9 w-full whitespace-normal"
+                        :disabled="processing"
+                    >
                         Unsubscribe from {{ names(lists) }}
                     </Button>
                 </Form>
@@ -80,7 +87,7 @@ const names = (lists: string[]) =>
                 v-else-if="left.length === 0"
                 class="text-sm text-muted-foreground"
             >
-                Stop sending congregation emails to
+                Do you want to stop getting emails from {{ sender }} at
                 <strong class="text-foreground">{{ email }}</strong
                 >?
             </p>
@@ -89,7 +96,7 @@ const names = (lists: string[]) =>
                 <input type="hidden" name="scope" value="all" />
                 <Button
                     type="submit"
-                    class="w-full"
+                    class="h-auto min-h-9 w-full whitespace-normal"
                     :variant="
                         lists.length > 0 || left.length > 0
                             ? 'outline'
@@ -99,7 +106,7 @@ const names = (lists: string[]) =>
                 >
                     {{
                         lists.length > 0 || left.length > 0
-                            ? 'Stop all emails from the congregation'
+                            ? `Stop all emails from ${sender}`
                             : 'Unsubscribe'
                     }}
                 </Button>
