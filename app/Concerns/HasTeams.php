@@ -8,6 +8,7 @@ use App\Enums\TeamPermission;
 use App\Enums\TeamRole;
 use App\Models\Membership;
 use App\Models\Team;
+use App\Support\Logos\CongregationLogo;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -158,6 +159,7 @@ trait HasTeams
             roleLabel: $role?->label(),
             isCurrent: $this->isCurrentTeam($team),
             timezone: $team->localTimezone(),
+            logo: CongregationLogo::forPage($team),
         );
     }
 

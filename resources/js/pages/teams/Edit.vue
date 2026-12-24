@@ -10,8 +10,10 @@ import InviteMemberModal from '@/components/InviteMemberModal.vue';
 import RemoveMemberModal from '@/components/RemoveMemberModal.vue';
 import TeamEmailSending from '@/components/TeamEmailSending.vue';
 import type { EmailSendingSettings } from '@/components/TeamEmailSending.vue';
+import TeamLogo from '@/components/TeamLogo.vue';
 import TeamRecordingsStorage from '@/components/TeamRecordingsStorage.vue';
 import type { RecordingsStorageSettings } from '@/components/TeamRecordingsStorage.vue';
+import TeamThemeColor from '@/components/TeamThemeColor.vue';
 import TimezoneSelect from '@/components/TimezoneSelect.vue';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
@@ -188,6 +190,10 @@ const toggleMemberModule = (
         <div v-else class="space-y-6">
             <Heading variant="small" :title="team.name" />
         </div>
+
+        <TeamLogo v-if="permissions.canUpdateTeam" :team="team" />
+
+        <TeamThemeColor v-if="permissions.canUpdateTeam" :team="team" />
 
         <div
             v-if="permissions.canUpdateTeam && congregationModules.length"

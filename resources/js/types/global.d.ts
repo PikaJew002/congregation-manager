@@ -1,6 +1,6 @@
 import type { Directive } from 'vue';
 import type { Auth } from '@/types/auth';
-import type { Team } from '@/types/teams';
+import type { PageCongregation, Team } from '@/types/teams';
 
 // Extend ImportMeta interface for Vite...
 declare module 'vite/client' {
@@ -23,6 +23,8 @@ declare module '@inertiajs/core' {
             sidebarOpen: boolean;
             currentTeam: Team | null;
             teams: Team[];
+            /** Set on public pages that belong to one congregation. */
+            congregation?: PageCongregation | null;
             [key: string]: unknown;
         };
         flashDataType: {

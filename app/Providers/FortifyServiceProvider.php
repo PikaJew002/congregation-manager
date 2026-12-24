@@ -10,6 +10,7 @@ use App\Http\Responses\RegisterResponse;
 use App\Http\Responses\TwoFactorLoginResponse;
 use App\Http\Responses\VerifyEmailResponse;
 use App\Models\TeamInvitation;
+use App\Support\Logos\CongregationLogo;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -65,7 +66,7 @@ class FortifyServiceProvider extends ServiceProvider
         Fortify::loginView(fn (Request $request) => Inertia::render('auth/Login', [
             'canResetPassword' => Features::enabled(Features::resetPasswords()),
             'status' => $request->session()->get('status'),
-            'teamInvitation' => $this->teamInvitation($request),
+            ...$this->invitationProps($request),
         ]));
 
         Fortify::resetPasswordView(fn (Request $request) => Inertia::render('auth/ResetPassword', [
@@ -81,9 +82,7 @@ class FortifyServiceProvider extends ServiceProvider
             'status' => $request->session()->get('status'),
         ]));
 
-        Fortify::registerView(fn (Request $request) => Inertia::render('auth/Register', [
-            'teamInvitation' => $this->teamInvitation($request),
-        ]));
+        Fortify::registerView(fn (Request $request) => Inertia::render('auth/Register', $this->invitationProps($request)));
 
         Fortify::twoFactorChallengeView(fn () => Inertia::render('auth/TwoFactorChallenge'));
 
@@ -115,11 +114,26 @@ class FortifyServiceProvider extends ServiceProvider
     }
 
     /**
-     * Get the pending team invitation context for auth pages.
+     * What auth pages show about the pending invitation the visitor came from:
+     * the invitation, and the congregation whose logo goes on the page.
      *
-     * @return array{code: string, teamName: string, email: string}|null
+     * @return array{teamInvitation: array{code: string, teamName: string, email: string}|null, congregation: array<string, mixed>|null}
      */
-    private function teamInvitation(Request $request): ?array
+    private function invitationProps(Request $request): array
+    {
+        $invitation = $this->pendingInvitation($request);
+
+        return [
+            'teamInvitation' => $invitation ? [
+                'code' => $invitation->code,
+                'teamName' => $invitation->team->name,
+                'email' => $invitation->email,
+            ] : null,
+            'congregation' => CongregationLogo::congregation($invitation?->team),
+        ];
+    }
+
+    private function pendingInvitation(Request $request): ?TeamInvitation
     {
         $invitationCode = $request->query('invitation');
 
@@ -127,7 +141,7 @@ class FortifyServiceProvider extends ServiceProvider
             return null;
         }
 
-        $invitation = TeamInvitation::query()
+        return TeamInvitation::query()
             ->with('team')
             ->where('code', $invitationCode)
             ->whereNull('accepted_at')
@@ -135,15 +149,5 @@ class FortifyServiceProvider extends ServiceProvider
                 ->whereNull('expires_at')
                 ->orWhere('expires_at', '>=', now()))
             ->first();
-
-        if (! $invitation) {
-            return null;
-        }
-
-        return [
-            'code' => $invitation->code,
-            'teamName' => $invitation->team->name,
-            'email' => $invitation->email,
-        ];
     }
 }

@@ -5,9 +5,11 @@ use App\Http\Controllers\Settings\SecurityController;
 use App\Http\Controllers\Teams\TeamController;
 use App\Http\Controllers\Teams\TeamEmailSendingController;
 use App\Http\Controllers\Teams\TeamInvitationController;
+use App\Http\Controllers\Teams\TeamLogoController;
 use App\Http\Controllers\Teams\TeamMemberController;
 use App\Http\Controllers\Teams\TeamModuleController;
 use App\Http\Controllers\Teams\TeamStorageController;
+use App\Http\Controllers\Teams\TeamThemeColorController;
 use App\Http\Middleware\EnsureTeamMembership;
 use Illuminate\Auth\Middleware\RequirePassword;
 use Illuminate\Support\Facades\Route;
@@ -45,6 +47,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::patch('settings/teams/{team}/members/{user}', [TeamMemberController::class, 'update'])->name('teams.members.update');
         Route::delete('settings/teams/{team}/members/{user}', [TeamMemberController::class, 'destroy'])->name('teams.members.destroy');
         Route::patch('settings/teams/{team}/members/{user}/modules', [TeamMemberController::class, 'updateModule'])->name('teams.members.modules.update');
+
+        Route::post('settings/teams/{team}/logo', [TeamLogoController::class, 'update'])->middleware('throttle:20,1')->name('teams.logo.update');
+        Route::delete('settings/teams/{team}/logo', [TeamLogoController::class, 'destroy'])->name('teams.logo.destroy');
+        Route::patch('settings/teams/{team}/theme-color', TeamThemeColorController::class)->name('teams.theme-color.update');
 
         Route::patch('settings/teams/{team}/modules', [TeamModuleController::class, 'update'])->name('teams.modules.update');
         Route::patch('settings/teams/{team}/email-sending', [TeamEmailSendingController::class, 'update'])->name('teams.email-sending.update');

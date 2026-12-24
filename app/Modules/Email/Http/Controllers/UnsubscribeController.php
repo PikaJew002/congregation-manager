@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Modules\Email\Models\EmailList;
 use App\Modules\Email\Models\EmailRecipient;
 use App\Modules\Email\Models\EmailRun;
+use App\Support\Logos\CongregationLogo;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -27,6 +28,7 @@ class UnsubscribeController extends Controller
         $emailRun = $this->run($recipient, $run);
 
         return Inertia::render('email/Unsubscribe', [
+            'congregation' => CongregationLogo::congregation($recipient->team),
             'token' => $token,
             'run' => $emailRun?->id,
             'email' => $recipient->email,

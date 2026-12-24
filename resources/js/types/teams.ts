@@ -1,5 +1,20 @@
 export type TeamRole = 'owner' | 'super_admin' | 'member';
 
+export type CongregationLogo = {
+    url: string;
+    width: number;
+    height: number;
+    /** The color the logo sits on, already part of the image. Null for a badge with its own shape. */
+    backdrop: string | null;
+};
+
+/** Who a public page is from. */
+export type PageCongregation = {
+    name: string;
+    themeColor: string | null;
+    logo: CongregationLogo | null;
+};
+
 export type Team = {
     id: number;
     name: string;
@@ -9,6 +24,7 @@ export type Team = {
     roleLabel?: string;
     isCurrent?: boolean;
     timezone?: string;
+    logo?: CongregationLogo | null;
 };
 
 export type TeamMember = {

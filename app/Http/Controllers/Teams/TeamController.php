@@ -12,6 +12,7 @@ use App\Models\Membership;
 use App\Models\Team;
 use App\Models\User;
 use App\Storage\CongregationStorage;
+use App\Support\Logos\CongregationLogo;
 use App\Support\Modules\ModuleAccess;
 use App\Support\Modules\ModuleRegistry;
 use Illuminate\Http\RedirectResponse;
@@ -67,6 +68,8 @@ class TeamController extends Controller
                 'slug' => $team->slug,
                 'isPersonal' => $team->is_personal,
                 'timezone' => $team->localTimezone(),
+                'logo' => CongregationLogo::forPage($team),
+                'themeColor' => $team->theme_color,
             ],
             // Not 'modules': that shared prop is the sidebar's navigation.
             'congregationModules' => $catalog,
