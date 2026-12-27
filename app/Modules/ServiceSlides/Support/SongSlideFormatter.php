@@ -78,7 +78,7 @@ class SongSlideFormatter
         $this->automaticStyles = $this->section($this->content, 'automatic-styles');
         $this->styleIndex = $this->styleIndex($this->content, $this->styles);
         $this->clones = [];
-        $pages = $this->pages($this->content);
+        $pages = $this->dropTrailingBlanks($this->pages($this->content));
         $this->frameRectangles($pages);
         $this->copyBackgroundsToMasters($pages, $files);
         if (isset($pages[0])) {
@@ -113,6 +113,26 @@ class SongSlideFormatter
         $this->writeZip($destination, $files);
 
         return $notes;
+    }
+
+    /**
+     * Decks add their own separator after each song, so a song's closing blank slides would double it.
+     *
+     * @param  list<DOMElement>  $pages
+     * @return list<DOMElement>
+     */
+    private function dropTrailingBlanks(array $pages): array
+    {
+        $kept = $this->withoutTrailingBlanks($pages);
+        if ($kept === []) {
+            return $pages;
+        }
+
+        foreach (array_slice($pages, count($kept)) as $page) {
+            $page->parentNode?->removeChild($page);
+        }
+
+        return $kept;
     }
 
     /**

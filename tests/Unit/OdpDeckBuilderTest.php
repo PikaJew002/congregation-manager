@@ -3,6 +3,7 @@
 namespace Tests\Unit;
 
 use App\Modules\ServiceSlides\Support\OdpDeckBuilder;
+use App\Modules\ServiceSlides\Support\OdpInspector;
 use DOMDocument;
 use DOMXPath;
 use Tests\TestCase;
@@ -128,6 +129,51 @@ class OdpDeckBuilderTest extends TestCase
         preg_match_all('/<style:style\b[^>]*style:display-name="([^"]+)"/', $styles, $displayNames);
         $this->assertSame($displayNames[1], array_values(array_unique($displayNames[1])));
         $this->assertStringContainsString('-outline9"', $styles);
+    }
+
+    public function test_a_closing_blank_slide_with_speaker_notes_does_not_double_the_separator(): void
+    {
+        $destination = storage_path('framework/testing/merged-closing-blank.odp');
+        (new OdpDeckBuilder)->build(
+            $this->fixture('music-template.odp'),
+            [
+                ['type' => 'source', 'path' => $this->fixture('come-thou-fount.odp')],
+                ['type' => 'template_slide', 'index' => 1],
+            ],
+            $destination,
+        );
+
+        $empty = array_column((new OdpInspector)->slides($destination), 'empty');
+        $this->assertSame([false, true], array_slice($empty, -2));
+    }
+
+    /** PowerPoint crashed on decks whose slides had ids such as "Slide-257" and "Slide-257-2". */
+    public function test_merged_slides_have_no_ids(): void
+    {
+        $template = storage_path('framework/testing/template-with-slide-ids.odp');
+        copy($this->fixture('music-template.odp'), $template);
+        $zip = new ZipArchive;
+        $zip->open($template);
+        $slide = 256;
+        $zip->addFromString('content.xml', (string) preg_replace_callback(
+            '/<draw:page (?![^>]*draw:id=)/',
+            function () use (&$slide) {
+                return '<draw:page draw:id="Slide-'.$slide++.'" ';
+            },
+            (string) $zip->getFromName('content.xml'),
+        ));
+        $zip->close();
+
+        $destination = storage_path('framework/testing/merged-slide-ids.odp');
+        (new OdpDeckBuilder)->build(
+            $template,
+            [['type' => 'template_slide', 'index' => 1], ['type' => 'template_slide', 'index' => 1]],
+            $destination,
+        );
+
+        [$content] = $this->documents($destination);
+        $this->assertSame(2, preg_match_all('/<draw:page [^>]*>/', $content, $slides));
+        $this->assertStringNotContainsString(':id=', implode('', $slides[0]));
     }
 
     private function mergedSongs(): string

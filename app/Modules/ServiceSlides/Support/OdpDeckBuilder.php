@@ -167,20 +167,7 @@ class OdpDeckBuilder implements DeckBuilder
             ));
         }
 
-        while ($pages !== [] && $this->isEmpty(end($pages))) {
-            array_pop($pages);
-        }
-
-        return $pages;
-    }
-
-    private function isEmpty(DOMElement $page): bool
-    {
-        if (trim($page->textContent) !== '') {
-            return false;
-        }
-
-        return $page->getElementsByTagNameNS(self::DRAW, 'image')->length === 0;
+        return $this->withoutTrailingBlanks($pages);
     }
 
     /**
@@ -559,6 +546,10 @@ class OdpDeckBuilder implements DeckBuilder
                 $page = $this->importElement($content, $page);
             }
             $page->setAttributeNS(self::DRAW, 'draw:name', 'page'.($index + 1));
+            // PowerPoint reads its own slide number from ids like "Slide-257" and can crash when merged slides repeat one.
+            foreach (array_keys(self::ID_ATTRIBUTES) as $namespace) {
+                $page->removeAttributeNS($namespace, 'id');
+            }
             $parent?->insertBefore($page, $before);
         }
     }

@@ -2,6 +2,7 @@
 
 namespace Tests\Unit;
 
+use App\Modules\ServiceSlides\Support\OdpInspector;
 use App\Modules\ServiceSlides\Support\SongSlideFormatter;
 use DOMDocument;
 use DOMElement;
@@ -175,6 +176,32 @@ class SongSlideFormatterTest extends TestCase
         $this->assertSame('bitmap', $this->masterFill($styles, reset($masters))['draw:fill']);
         $this->assertFillImageIsPackaged($destination, $this->masterFill($styles, reset($masters))['draw:fill-image-name']);
         $this->assertReferencesResolve($destination);
+    }
+
+    /** Come, Thou Fount closes with a blank slide whose speaker notes hold a date and page number. */
+    public function test_closing_blank_slides_are_dropped_and_blanks_between_lyrics_stay(): void
+    {
+        $source = $this->edited('come-thou-fount.odp', fn (string $content) => preg_replace_callback(
+            '/<draw:page .*<\/draw:page>/s',
+            function (array $match) {
+                $pages = explode('</draw:page>', $match[0]);
+                $blank = $pages[count($pages) - 2];
+                array_splice($pages, 2, 0, [$blank]);
+
+                return implode('</draw:page>', $pages);
+            },
+            $content,
+        ));
+        $destination = storage_path('framework/testing/formatted-blanks.odp');
+
+        (new SongSlideFormatter)->format($source, $destination);
+
+        $before = (new OdpInspector)->slides($source);
+        $after = (new OdpInspector)->slides($destination);
+        $this->assertTrue(end($before)['empty']);
+        $this->assertCount(count($before) - 1, $after);
+        $this->assertTrue($after[2]['empty']);
+        $this->assertFalse(end($after)['empty']);
     }
 
     public function test_slides_with_different_backgrounds_get_their_own_master(): void
