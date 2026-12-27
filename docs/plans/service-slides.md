@@ -51,7 +51,7 @@ The Hebrew and English readings are still added by hand in Impress after generat
 
 Songs are ODP, saved from Impress. Liturgy is PPTX, saved from PowerPoint. A deck merges files of its template's format only: title matching, slot defaults, the item picker, and the entry editor all skip items in the other format, and generation fails with a message if one gets in anyway. A replacement file must keep the item's or template's format.
 
-- **ODP** decks are merged by `OdpDeckBuilder`. Songs are reformatted on import by `SongSlideFormatter`.
+- **ODP** decks are merged by `OdpDeckBuilder`. Songs are reformatted on import by `SongSlideFormatter`, which copies each slide's background onto its master: PowerPoint draws only the master's, and Dropbox's preview needs the slide's. After merging, masters and styles no slide uses are dropped, and the manifest declares the document's version, without which Dropbox cannot preview the deck.
 - **PPTX** decks are merged by `PptxDeckBuilder`, the way PowerPoint's "Keep Source Formatting" does: each library file brings its slide master, layouts, and theme, and a master whose content matches one already in the deck (ignoring the creation and layout ids PowerPoint renumbers on every save) is reused. Liturgy files built from one theme therefore share one master. Images are shared when their bytes match, speaker notes are kept, and comments are dropped. PPTX files are used as uploaded.
 
 `SlideFormats` detects the format of an upload, rejects anything else (including old `.ppt` files and PowerPoint templates or macro files), and hands out the inspector and builder for a format.

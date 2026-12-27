@@ -93,6 +93,61 @@ class OdpDeckBuilderTest extends TestCase
         $this->assertReferencesResolve($destination);
     }
 
+    public function test_the_manifest_declares_the_document_version_and_lists_every_file(): void
+    {
+        $destination = $this->mergedSongs();
+        $zip = new ZipArchive;
+        $zip->open($destination);
+        $manifest = new DOMDocument;
+        $manifest->loadXML($zip->getFromName('META-INF/manifest.xml'));
+        $files = [];
+        for ($index = 0; $index < $zip->numFiles; $index++) {
+            $files[] = $zip->getNameIndex($index);
+        }
+        $zip->close();
+
+        preg_match('/office:version="([^"]+)"/', $this->documents($destination)[0], $version);
+        $this->assertSame($version[1], $manifest->documentElement->getAttribute('manifest:version'));
+
+        $listed = [];
+        foreach ($manifest->getElementsByTagName('file-entry') as $entry) {
+            $listed[$entry->getAttribute('manifest:full-path')] = $entry->getAttribute('manifest:version');
+        }
+        $this->assertSame($version[1], $listed['/']);
+        $this->assertSame([], array_diff($files, array_keys($listed), ['mimetype', 'META-INF/manifest.xml']));
+    }
+
+    public function test_it_drops_masters_and_styles_no_slide_uses(): void
+    {
+        [$content, $styles] = $this->documents($this->mergedSongs());
+
+        preg_match_all('/<draw:page\b[^>]*draw:master-page-name="([^"]+)"/', $content, $used);
+        preg_match_all('/<style:master-page\b[^>]*style:name="([^"]+)"/', $styles, $masters);
+        $this->assertEqualsCanonicalizing(array_values(array_unique($used[1])), $masters[1]);
+
+        preg_match_all('/<style:style\b[^>]*style:display-name="([^"]+)"/', $styles, $displayNames);
+        $this->assertSame($displayNames[1], array_values(array_unique($displayNames[1])));
+        $this->assertStringContainsString('-outline9"', $styles);
+    }
+
+    private function mergedSongs(): string
+    {
+        $destination = storage_path('framework/testing/merged-songs.odp');
+        (new OdpDeckBuilder)->build(
+            $this->fixture('music-template.odp'),
+            [
+                ['type' => 'template_slide', 'index' => 0],
+                ['type' => 'source', 'path' => $this->fixture('kumi-ori.odp')],
+                ['type' => 'source', 'path' => $this->fixture('trees-of-the-field.odp')],
+                ['type' => 'source', 'path' => $this->fixture('come-thou-fount.odp')],
+            ],
+            $destination,
+        );
+        $this->assertReferencesResolve($destination);
+
+        return $destination;
+    }
+
     private function fixture(string $name): string
     {
         return base_path('tests/Fixtures/slides/'.$name);

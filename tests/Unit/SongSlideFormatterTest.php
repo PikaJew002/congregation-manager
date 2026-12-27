@@ -160,16 +160,16 @@ class SongSlideFormatterTest extends TestCase
 
     /**
      * Come, Thou Fount came from a PPTX with a white master and the background on every slide. PowerPoint draws only the
-     * master's background, so its white text was invisible.
+     * master's background and Dropbox's preview needs the slide's, so white text is invisible when either is missing.
      */
-    public function test_slide_backgrounds_move_onto_their_master(): void
+    public function test_slide_backgrounds_are_copied_onto_their_master(): void
     {
         $destination = storage_path('framework/testing/formatted-come-thou-fount.odp');
 
         (new SongSlideFormatter)->format($this->fixture('come-thou-fount.odp'), $destination);
 
         [$xpath, $styles] = $this->open($destination);
-        $this->assertSame([], $this->slideFills($xpath));
+        $this->assertCount($xpath->query('//draw:page')->length, $this->slideFills($xpath));
         $masters = array_unique(array_map(fn ($name) => $name->value, iterator_to_array($xpath->query('//draw:page/@draw:master-page-name'))));
         $this->assertCount(1, $masters, 'Slides sharing one picture should share one master.');
         $this->assertSame('bitmap', $this->masterFill($styles, reset($masters))['draw:fill']);
@@ -190,7 +190,7 @@ class SongSlideFormatterTest extends TestCase
         (new SongSlideFormatter)->format($source, $destination);
 
         [$xpath, $styles] = $this->open($destination);
-        $this->assertSame([], $this->slideFills($xpath));
+        $this->assertCount($xpath->query('//draw:page')->length, $this->slideFills($xpath));
         $pages = $xpath->query('//draw:page');
         $solid = $pages->item(2)->getAttribute('draw:master-page-name');
         $this->assertSame('#000000', $this->masterFill($styles, $solid)['draw:fill-color']);
@@ -204,7 +204,7 @@ class SongSlideFormatterTest extends TestCase
     }
 
     /**
-     * Fill settings left on the slides' own drawing-page styles.
+     * Fill settings on the slides' own drawing-page styles.
      *
      * @return list<string>
      */

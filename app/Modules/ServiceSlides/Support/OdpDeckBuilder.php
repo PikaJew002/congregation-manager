@@ -13,6 +13,15 @@ class OdpDeckBuilder implements DeckBuilder
 
     private const XML = 'http://www.w3.org/XML/1998/namespace';
 
+    private const MANIFEST = 'urn:oasis:names:tc:opendocument:xmlns:manifest:1.0';
+
+    /** Attributes that name a style, font, or fill, besides every attribute ending in "style-name". */
+    private const REFERENCE_ATTRIBUTES = [
+        'master-page-name', 'page-layout-name', 'presentation-page-layout-name', 'fill-image-name', 'fill-gradient-name',
+        'fill-hatch-name', 'marker-start', 'marker-end', 'stroke-dash', 'opacity-name', 'font-name', 'font-name-asian',
+        'font-name-complex',
+    ];
+
     private const ID_ATTRIBUTES = [self::DRAW => 'draw:id', self::XML => 'xml:id'];
 
     private const ID_REFERENCES = ['start-shape', 'end-shape', 'targetElement', 'shape-id'];
@@ -65,10 +74,11 @@ class OdpDeckBuilder implements DeckBuilder
         }
 
         $this->replacePages($content, $pages);
+        $this->removeUnusedStyles($content, $styles);
         $this->uniquifyIds($content, $styles);
         $files['content.xml'] = $this->xml($content);
         $files['styles.xml'] = $this->xml($styles);
-        $files['META-INF/manifest.xml'] = $this->manifest($files);
+        $files['META-INF/manifest.xml'] = $this->manifest($files, $content);
         $this->writeZip($destination, $files);
 
         return $warnings;
@@ -113,6 +123,8 @@ class OdpDeckBuilder implements DeckBuilder
         $this->renameDefinedNames($sourceStyles, $renames);
         $this->rewriteReferences($sourceContent, $renames);
         $this->rewriteReferences($sourceStyles, $renames);
+        $this->prefixDisplayNames($sourceContent, $prefix);
+        $this->prefixDisplayNames($sourceStyles, $prefix);
 
         if ($scale !== null && abs($scale - 1) > 0.01) {
             $this->scaleGeometry($sourceContent, $scale);
@@ -231,38 +243,112 @@ class OdpDeckBuilder implements DeckBuilder
      */
     private function rewriteReferences(DOMDocument $dom, array $renames): void
     {
-        $referenceAttributes = [
-            'style-name',
-            'text-style-name',
-            'master-page-name',
-            'parent-style-name',
-            'page-layout-name',
-            'fill-image-name',
-            'fill-gradient-name',
-            'fill-hatch-name',
-            'marker-start',
-            'marker-end',
-            'stroke-dash',
-            'opacity-name',
-            'list-style-name',
-            'font-name',
-            'data-style-name',
-            'presentation-page-layout-name',
-        ];
-
         foreach ($dom->getElementsByTagName('*') as $element) {
             if (! $element->hasAttributes()) {
                 continue;
             }
             foreach (iterator_to_array($element->attributes) as $attribute) {
-                if (! in_array($attribute->localName, $referenceAttributes, true)) {
-                    continue;
-                }
-                if (isset($renames[$attribute->value])) {
+                if ($this->isReference($attribute->localName) && isset($renames[$attribute->value])) {
                     $element->setAttributeNS($attribute->namespaceURI, $attribute->nodeName, $renames[$attribute->value]);
                 }
             }
         }
+    }
+
+    private function isReference(?string $attribute): bool
+    {
+        return $attribute !== null
+            && (str_ends_with($attribute, 'style-name') || in_array($attribute, self::REFERENCE_ATTRIBUTES, true));
+    }
+
+    /** Songs share display names such as "Title A4", which must be unique once their styles sit in one deck. */
+    private function prefixDisplayNames(DOMDocument $dom, string $prefix): void
+    {
+        foreach ($dom->getElementsByTagName('*') as $element) {
+            if (! $attribute = $this->nameAttribute($element)) {
+                continue;
+            }
+            $name = $element->getAttributeNS($attribute[0], 'display-name');
+            if ($name !== '') {
+                $element->setAttributeNS($attribute[0], str_replace(':name', ':display-name', $attribute[1]), $prefix.$name);
+            }
+        }
+    }
+
+    /**
+     * Drops the masters no slide uses, then every style, layout, and fill that nothing left in the deck refers to.
+     * Each song brings its whole file's styles, and PowerPoint's files carry a master for every layout.
+     */
+    private function removeUnusedStyles(DOMDocument $content, DOMDocument $styles): void
+    {
+        $definitions = [];
+        $queue = [];
+        foreach ([$content, $styles] as $dom) {
+            foreach (['styles', 'automatic-styles', 'master-styles', 'body'] as $localName) {
+                $section = $this->first($dom, self::OFFICE, $localName);
+                foreach ($section !== null ? iterator_to_array($section->childNodes) : [] as $child) {
+                    if (! $child instanceof DOMElement) {
+                        continue;
+                    }
+                    $attribute = $localName === 'body' ? null : $this->nameAttribute($child);
+                    $name = $attribute ? $child->getAttributeNS($attribute[0], 'name') : '';
+                    if ($name === '' || $name === 'standard') {
+                        $queue[] = $child;
+                    } else {
+                        $definitions[$name][] = $child;
+                    }
+                }
+            }
+        }
+
+        $unused = $definitions;
+        while ($root = array_pop($queue)) {
+            foreach ($this->referencedNames($root) as $name) {
+                array_push($queue, ...$unused[$name] ?? []);
+                unset($unused[$name]);
+            }
+
+            // Impress finds a master's title and outline styles by the master's name, not by a reference.
+            if ($root->namespaceURI === self::STYLE && $root->localName === 'master-page') {
+                $family = $root->getAttributeNS(self::STYLE, 'name').'-';
+                foreach (array_keys($unused) as $name) {
+                    if (str_starts_with((string) $name, $family) && $this->isPresentationStyle($unused[$name][0])) {
+                        array_push($queue, ...$unused[$name]);
+                        unset($unused[$name]);
+                    }
+                }
+            }
+        }
+
+        foreach ($unused as $elements) {
+            foreach ($elements as $element) {
+                $element->parentNode?->removeChild($element);
+            }
+        }
+    }
+
+    private function isPresentationStyle(DOMElement $element): bool
+    {
+        return $element->localName === 'style' && $element->getAttributeNS(self::STYLE, 'family') === 'presentation';
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function referencedNames(DOMElement $root): array
+    {
+        $names = [];
+        foreach ([$root, ...iterator_to_array($root->getElementsByTagName('*'))] as $element) {
+            foreach ($element->attributes as $attribute) {
+                if ($attribute->localName === 'class-names') {
+                    array_push($names, ...explode(' ', $attribute->value));
+                } elseif ($this->isReference($attribute->localName)) {
+                    $names[] = $attribute->value;
+                }
+            }
+        }
+
+        return array_values(array_unique($names));
     }
 
     private function importAutomaticStyles(DOMDocument $source, DOMDocument $target): void
@@ -579,22 +665,40 @@ class OdpDeckBuilder implements DeckBuilder
     }
 
     /**
+     * Lists the deck's files, keeping the template's entries. Dropbox cannot preview a deck whose manifest leaves out
+     * the document's version.
+     *
      * @param  array<string, string>  $files
      */
-    private function manifest(array $files): string
+    private function manifest(array $files, DOMDocument $content): string
     {
+        $types = [];
+        if (isset($files['META-INF/manifest.xml'])) {
+            foreach ($this->dom($files['META-INF/manifest.xml'])->getElementsByTagNameNS(self::MANIFEST, 'file-entry') as $entry) {
+                $path = $entry->getAttributeNS(self::MANIFEST, 'full-path');
+                if ($path !== '/' && (isset($files[$path]) || str_ends_with($path, '/'))) {
+                    $types[$path] = $entry->getAttributeNS(self::MANIFEST, 'media-type');
+                }
+            }
+        }
+        foreach (array_keys($files) as $name) {
+            $types[$name] ??= $this->mediaType($name);
+        }
+        unset($types['mimetype'], $types['META-INF/manifest.xml']);
+
+        $version = $content->documentElement?->getAttributeNS(self::OFFICE, 'version') ?: '1.2';
         $dom = new DOMDocument('1.0', 'UTF-8');
-        $root = $dom->createElementNS('urn:oasis:names:tc:opendocument:xmlns:manifest:1.0', 'manifest:manifest');
-        $root->setAttributeNS('urn:oasis:names:tc:opendocument:xmlns:manifest:1.0', 'manifest:version', '1.2');
+        $root = $dom->createElementNS(self::MANIFEST, 'manifest:manifest');
+        $root->setAttributeNS(self::MANIFEST, 'manifest:version', $version);
         $dom->appendChild($root);
 
-        foreach (array_keys($files) as $name) {
-            if ($name === 'META-INF/manifest.xml') {
-                continue;
+        foreach (['/' => $this->mediaType('mimetype'), ...$types] as $path => $type) {
+            $entry = $dom->createElementNS(self::MANIFEST, 'manifest:file-entry');
+            $entry->setAttributeNS(self::MANIFEST, 'manifest:full-path', $path);
+            if ($path === '/') {
+                $entry->setAttributeNS(self::MANIFEST, 'manifest:version', $version);
             }
-            $entry = $dom->createElementNS('urn:oasis:names:tc:opendocument:xmlns:manifest:1.0', 'manifest:file-entry');
-            $entry->setAttributeNS('urn:oasis:names:tc:opendocument:xmlns:manifest:1.0', 'manifest:full-path', $name === 'mimetype' ? '/' : $name);
-            $entry->setAttributeNS('urn:oasis:names:tc:opendocument:xmlns:manifest:1.0', 'manifest:media-type', $this->mediaType($name));
+            $entry->setAttributeNS(self::MANIFEST, 'manifest:media-type', $type);
             $root->appendChild($entry);
         }
 
