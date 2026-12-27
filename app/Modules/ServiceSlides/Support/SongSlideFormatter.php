@@ -12,7 +12,7 @@ use GdImage;
  * border with right-aligned text, every other slide's lyrics are centred within it, and text is shrunk when it
  * would not fit. Text is also made explicitly white, as PowerPoint draws LibreOffice's automatic colour as black.
  * Two more PowerPoint gaps are closed: text in LibreOffice's "ooxml-rect" shapes is moved into text frames, and each
- * slide's own background is moved onto its master, the only background PowerPoint draws.
+ * slide's own background is copied onto its master, the only background PowerPoint draws.
  */
 class SongSlideFormatter
 {
@@ -78,9 +78,9 @@ class SongSlideFormatter
         $this->automaticStyles = $this->section($this->content, 'automatic-styles');
         $this->styleIndex = $this->styleIndex($this->content, $this->styles);
         $this->clones = [];
-        $pages = $this->pages($this->content);
+        $pages = $this->dropTrailingBlanks($this->pages($this->content));
         $this->frameRectangles($pages);
-        $this->moveBackgroundsToMasters($pages, $files);
+        $this->copyBackgroundsToMasters($pages, $files);
         if (isset($pages[0])) {
             $this->standardizeTitleFonts($this->textShapes($pages[0]));
         }
@@ -113,6 +113,26 @@ class SongSlideFormatter
         $this->writeZip($destination, $files);
 
         return $notes;
+    }
+
+    /**
+     * Decks add their own separator after each song, so a song's closing blank slides would double it.
+     *
+     * @param  list<DOMElement>  $pages
+     * @return list<DOMElement>
+     */
+    private function dropTrailingBlanks(array $pages): array
+    {
+        $kept = $this->withoutTrailingBlanks($pages);
+        if ($kept === []) {
+            return $pages;
+        }
+
+        foreach (array_slice($pages, count($kept)) as $page) {
+            $page->parentNode?->removeChild($page);
+        }
+
+        return $kept;
     }
 
     /**
@@ -150,14 +170,15 @@ class SongSlideFormatter
     }
 
     /**
-     * PowerPoint ignores a slide's own background and draws its master's, so slide backgrounds move to the master.
+     * PowerPoint ignores a slide's own background and draws its master's, so slide backgrounds are copied to the master.
+     * They stay on the slides too, as Dropbox's preview can draw a master white when only its page style has the picture.
      * Slides that share a master but not a background each get a copy of the master with their background. Fill images
      * are compared by their bytes, as PPTX imports give every slide its own name for the same picture.
      *
      * @param  list<DOMElement>  $pages
      * @param  array<string, string>  $files
      */
-    private function moveBackgroundsToMasters(array $pages, array $files): void
+    private function copyBackgroundsToMasters(array $pages, array $files): void
     {
         $imageKeys = [];
         foreach ([$this->styles, $this->content] as $dom) {
@@ -174,7 +195,6 @@ class SongSlideFormatter
 
         $pagesPerMaster = [];
         $variants = [];
-        $pageStyles = [];
         foreach ($pages as $page) {
             $masterName = $page->getAttributeNS(self::DRAW, 'master-page-name');
             $pagesPerMaster[$masterName] = ($pagesPerMaster[$masterName] ?? 0) + 1;
@@ -194,7 +214,6 @@ class SongSlideFormatter
             $key = json_encode($comparable);
             $variants[$masterName][$key]['background'] = $background;
             $variants[$masterName][$key]['pages'][] = $page;
-            $pageStyles[] = $properties;
         }
 
         foreach ($variants as $masterName => $backgrounds) {
@@ -207,12 +226,6 @@ class SongSlideFormatter
                 foreach ($variant['pages'] as $page) {
                     $page->setAttributeNS(self::DRAW, 'draw:master-page-name', $target->getAttributeNS(self::STYLE, 'name'));
                 }
-            }
-        }
-
-        foreach ($pageStyles as $properties) {
-            foreach ($this->backgroundAttributes($properties) as [$namespace, $value, $local]) {
-                $properties->removeAttributeNS($namespace, $local);
             }
         }
     }

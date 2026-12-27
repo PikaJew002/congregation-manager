@@ -108,6 +108,31 @@ trait OdpDocument
         return $elements;
     }
 
+    /**
+     * @param  list<DOMElement>  $pages
+     * @return list<DOMElement>
+     */
+    private function withoutTrailingBlanks(array $pages): array
+    {
+        while ($pages !== [] && $this->isBlank(end($pages))) {
+            array_pop($pages);
+        }
+
+        return $pages;
+    }
+
+    /** Speaker notes do not count, as even a blank slide's notes can hold a page number. */
+    private function isBlank(DOMElement $page): bool
+    {
+        foreach ($page->childNodes as $child) {
+            if ($child->localName !== 'notes' && trim($child->textContent) !== '') {
+                return false;
+            }
+        }
+
+        return $page->getElementsByTagNameNS(self::DRAW, 'image')->length === 0;
+    }
+
     private function child(DOMElement $parent, string $namespace, string $localName): ?DOMElement
     {
         foreach ($parent->childNodes as $child) {

@@ -3,6 +3,7 @@
 namespace Tests\Unit;
 
 use App\Modules\ServiceSlides\Support\OdpDeckBuilder;
+use App\Modules\ServiceSlides\Support\OdpInspector;
 use DOMDocument;
 use DOMXPath;
 use Tests\TestCase;
@@ -91,6 +92,106 @@ class OdpDeckBuilderTest extends TestCase
         preg_match_all('/<draw:page\b[^>]*draw:master-page-name="([^"]+)"/', $content, $matches);
         $this->assertCount(2, array_unique($matches[1]));
         $this->assertReferencesResolve($destination);
+    }
+
+    public function test_the_manifest_declares_the_document_version_and_lists_every_file(): void
+    {
+        $destination = $this->mergedSongs();
+        $zip = new ZipArchive;
+        $zip->open($destination);
+        $manifest = new DOMDocument;
+        $manifest->loadXML($zip->getFromName('META-INF/manifest.xml'));
+        $files = [];
+        for ($index = 0; $index < $zip->numFiles; $index++) {
+            $files[] = $zip->getNameIndex($index);
+        }
+        $zip->close();
+
+        preg_match('/office:version="([^"]+)"/', $this->documents($destination)[0], $version);
+        $this->assertSame($version[1], $manifest->documentElement->getAttribute('manifest:version'));
+
+        $listed = [];
+        foreach ($manifest->getElementsByTagName('file-entry') as $entry) {
+            $listed[$entry->getAttribute('manifest:full-path')] = $entry->getAttribute('manifest:version');
+        }
+        $this->assertSame($version[1], $listed['/']);
+        $this->assertSame([], array_diff($files, array_keys($listed), ['mimetype', 'META-INF/manifest.xml']));
+    }
+
+    public function test_it_drops_masters_and_styles_no_slide_uses(): void
+    {
+        [$content, $styles] = $this->documents($this->mergedSongs());
+
+        preg_match_all('/<draw:page\b[^>]*draw:master-page-name="([^"]+)"/', $content, $used);
+        preg_match_all('/<style:master-page\b[^>]*style:name="([^"]+)"/', $styles, $masters);
+        $this->assertEqualsCanonicalizing(array_values(array_unique($used[1])), $masters[1]);
+
+        preg_match_all('/<style:style\b[^>]*style:display-name="([^"]+)"/', $styles, $displayNames);
+        $this->assertSame($displayNames[1], array_values(array_unique($displayNames[1])));
+        $this->assertStringContainsString('-outline9"', $styles);
+    }
+
+    public function test_a_closing_blank_slide_with_speaker_notes_does_not_double_the_separator(): void
+    {
+        $destination = storage_path('framework/testing/merged-closing-blank.odp');
+        (new OdpDeckBuilder)->build(
+            $this->fixture('music-template.odp'),
+            [
+                ['type' => 'source', 'path' => $this->fixture('come-thou-fount.odp')],
+                ['type' => 'template_slide', 'index' => 1],
+            ],
+            $destination,
+        );
+
+        $empty = array_column((new OdpInspector)->slides($destination), 'empty');
+        $this->assertSame([false, true], array_slice($empty, -2));
+    }
+
+    /** PowerPoint crashed on decks whose slides had ids such as "Slide-257" and "Slide-257-2". */
+    public function test_merged_slides_have_no_ids(): void
+    {
+        $template = storage_path('framework/testing/template-with-slide-ids.odp');
+        copy($this->fixture('music-template.odp'), $template);
+        $zip = new ZipArchive;
+        $zip->open($template);
+        $slide = 256;
+        $zip->addFromString('content.xml', (string) preg_replace_callback(
+            '/<draw:page (?![^>]*draw:id=)/',
+            function () use (&$slide) {
+                return '<draw:page draw:id="Slide-'.$slide++.'" ';
+            },
+            (string) $zip->getFromName('content.xml'),
+        ));
+        $zip->close();
+
+        $destination = storage_path('framework/testing/merged-slide-ids.odp');
+        (new OdpDeckBuilder)->build(
+            $template,
+            [['type' => 'template_slide', 'index' => 1], ['type' => 'template_slide', 'index' => 1]],
+            $destination,
+        );
+
+        [$content] = $this->documents($destination);
+        $this->assertSame(2, preg_match_all('/<draw:page [^>]*>/', $content, $slides));
+        $this->assertStringNotContainsString(':id=', implode('', $slides[0]));
+    }
+
+    private function mergedSongs(): string
+    {
+        $destination = storage_path('framework/testing/merged-songs.odp');
+        (new OdpDeckBuilder)->build(
+            $this->fixture('music-template.odp'),
+            [
+                ['type' => 'template_slide', 'index' => 0],
+                ['type' => 'source', 'path' => $this->fixture('kumi-ori.odp')],
+                ['type' => 'source', 'path' => $this->fixture('trees-of-the-field.odp')],
+                ['type' => 'source', 'path' => $this->fixture('come-thou-fount.odp')],
+            ],
+            $destination,
+        );
+        $this->assertReferencesResolve($destination);
+
+        return $destination;
     }
 
     private function fixture(string $name): string

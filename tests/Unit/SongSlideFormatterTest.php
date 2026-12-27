@@ -2,6 +2,7 @@
 
 namespace Tests\Unit;
 
+use App\Modules\ServiceSlides\Support\OdpInspector;
 use App\Modules\ServiceSlides\Support\SongSlideFormatter;
 use DOMDocument;
 use DOMElement;
@@ -160,21 +161,47 @@ class SongSlideFormatterTest extends TestCase
 
     /**
      * Come, Thou Fount came from a PPTX with a white master and the background on every slide. PowerPoint draws only the
-     * master's background, so its white text was invisible.
+     * master's background and Dropbox's preview needs the slide's, so white text is invisible when either is missing.
      */
-    public function test_slide_backgrounds_move_onto_their_master(): void
+    public function test_slide_backgrounds_are_copied_onto_their_master(): void
     {
         $destination = storage_path('framework/testing/formatted-come-thou-fount.odp');
 
         (new SongSlideFormatter)->format($this->fixture('come-thou-fount.odp'), $destination);
 
         [$xpath, $styles] = $this->open($destination);
-        $this->assertSame([], $this->slideFills($xpath));
+        $this->assertCount($xpath->query('//draw:page')->length, $this->slideFills($xpath));
         $masters = array_unique(array_map(fn ($name) => $name->value, iterator_to_array($xpath->query('//draw:page/@draw:master-page-name'))));
         $this->assertCount(1, $masters, 'Slides sharing one picture should share one master.');
         $this->assertSame('bitmap', $this->masterFill($styles, reset($masters))['draw:fill']);
         $this->assertFillImageIsPackaged($destination, $this->masterFill($styles, reset($masters))['draw:fill-image-name']);
         $this->assertReferencesResolve($destination);
+    }
+
+    /** Come, Thou Fount closes with a blank slide whose speaker notes hold a date and page number. */
+    public function test_closing_blank_slides_are_dropped_and_blanks_between_lyrics_stay(): void
+    {
+        $source = $this->edited('come-thou-fount.odp', fn (string $content) => preg_replace_callback(
+            '/<draw:page .*<\/draw:page>/s',
+            function (array $match) {
+                $pages = explode('</draw:page>', $match[0]);
+                $blank = $pages[count($pages) - 2];
+                array_splice($pages, 2, 0, [$blank]);
+
+                return implode('</draw:page>', $pages);
+            },
+            $content,
+        ));
+        $destination = storage_path('framework/testing/formatted-blanks.odp');
+
+        (new SongSlideFormatter)->format($source, $destination);
+
+        $before = (new OdpInspector)->slides($source);
+        $after = (new OdpInspector)->slides($destination);
+        $this->assertTrue(end($before)['empty']);
+        $this->assertCount(count($before) - 1, $after);
+        $this->assertTrue($after[2]['empty']);
+        $this->assertFalse(end($after)['empty']);
     }
 
     public function test_slides_with_different_backgrounds_get_their_own_master(): void
@@ -190,7 +217,7 @@ class SongSlideFormatterTest extends TestCase
         (new SongSlideFormatter)->format($source, $destination);
 
         [$xpath, $styles] = $this->open($destination);
-        $this->assertSame([], $this->slideFills($xpath));
+        $this->assertCount($xpath->query('//draw:page')->length, $this->slideFills($xpath));
         $pages = $xpath->query('//draw:page');
         $solid = $pages->item(2)->getAttribute('draw:master-page-name');
         $this->assertSame('#000000', $this->masterFill($styles, $solid)['draw:fill-color']);
@@ -204,7 +231,7 @@ class SongSlideFormatterTest extends TestCase
     }
 
     /**
-     * Fill settings left on the slides' own drawing-page styles.
+     * Fill settings on the slides' own drawing-page styles.
      *
      * @return list<string>
      */
