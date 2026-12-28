@@ -74,20 +74,24 @@ class DashboardCardsTest extends TestCase
     public function test_the_recordings_card_shows_the_latest_recording_and_failures(): void
     {
         $this->team->forceFill(TeamFactory::recordingsStorageAttributes())->save();
-        $this->recording('a', 'completed', '2026-11-14 15:00:00', ['speaker' => 'Rabbi Levi']);
-        $this->recording('b', 'completed', '2026-11-21 15:00:00', ['speaker' => 'Rabbi Cohen', 'torah_portion' => 'Vayetzei']);
+        $live = ['hls_path' => 'x/playlist.m3u8', 'published_at' => now()];
+        $this->recording('a', 'completed', '2026-11-14 15:00:00', ['speaker' => 'Rabbi Levi', ...$live]);
+        $this->recording('b', 'completed', '2026-11-21 15:00:00', ['speaker' => 'Rabbi Cohen', 'torah_portion' => 'Vayetzei', ...$live]);
         $this->recording('c', 'transcoding', '2026-11-22 15:00:00');
         $this->recording('d', 'failed', '2026-11-23 15:00:00', ['failed_step' => 'download']);
-        $this->recording('e', 'completed', '2026-11-24 15:00:00', ['archived_at' => now()]);
+        $this->recording('e', 'completed', '2026-11-24 15:00:00', ['archived_at' => now(), ...$live]);
+        $waiting = $this->recording('f', 'completed', '2026-11-25 15:00:00', ['hls_path' => 'x/playlist.m3u8']);
 
         $card = $this->card('zoom-recordings');
 
         $this->assertSame('Shabbat Morning Service - Nov 21, 2026', $card['headline']['title']);
         $this->assertSame('Rabbi Cohen · Vayetzei', $card['headline']['detail']);
-        $this->assertSame(['2', '1', '1'], array_column($card['stats'], 'value'));
-        $this->assertCount(1, $card['attention']);
+        $this->assertSame(['2', '1', '1', '1'], array_column($card['stats'], 'value'));
+        $this->assertCount(2, $card['attention']);
         $this->assertSame('danger', $card['attention'][0]['tone']);
         $this->assertStringContainsString('downloading from Zoom', $card['attention'][0]['detail']);
+        $this->assertSame('Waiting to be published: Shabbat Morning Service - Nov 25, 2026', $card['attention'][1]['title']);
+        $this->assertSame(route('zoom-recordings.review', [$this->team->slug, $waiting->id]), $card['attention'][1]['href']);
     }
 
     public function test_the_recordings_card_warns_before_recordings_fail_for_lack_of_storage(): void

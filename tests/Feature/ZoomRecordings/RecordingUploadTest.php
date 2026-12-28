@@ -61,10 +61,10 @@ class RecordingUploadTest extends TestCase
         $this->assertSame('Shabbat Morning Service', $recording->title);
         $this->assertSame('2026-11-21 15:30:00', $recording->recorded_at?->utc()->format('Y-m-d H:i:s'));
         $this->assertStringStartsWith('upload-', $recording->meeting_uuid);
-        $this->assertSame(['id' => 'up-1', 'key' => 'recordings/'.$recording->id.'/source.mp4', 'bytes' => 40 * 1048576 + 5, 'part_size' => 16 * 1048576, 'parts' => 3], $recording->upload);
+        $this->assertSame(['id' => 'up-1', 'key' => 'recordings/'.$recording->id.'-'.$recording->public_token.'/source.mp4', 'bytes' => 40 * 1048576 + 5, 'part_size' => 16 * 1048576, 'parts' => 3], $recording->upload);
         $response->assertJson(['part_size' => 16 * 1048576, 'parts' => 3]);
         $this->assertSame('CreateMultipartUpload', $this->commands[0]['name']);
-        $this->assertSame('recordings/'.$recording->id.'/source.mp4', $this->commands[0]['args']['Key']);
+        $this->assertSame($recording->upload['key'], $this->commands[0]['args']['Key']);
         $this->assertArrayNotHasKey('upload', $recording->toArray());
     }
 

@@ -8,12 +8,10 @@ use App\Storage\CongregationStorage;
 
 /**
  * The Recordings card on the dashboard: the latest published recording, what
- * is still processing, and anything that failed.
+ * is waiting to be published or still processing, and anything that failed.
  */
 class RecordingsDashboard
 {
-    public const PUBLISHED = ['completed', 'manifested'];
-
     private const STEP_LABELS = [
         'download' => 'downloading from Zoom',
         'transcode' => 'transcoding',
@@ -34,14 +32,16 @@ class RecordingsDashboard
         $recordings = fn () => ZoomRecording::query()->forTeam($team)->with('team');
 
         $latest = $recordings()
-            ->whereIn('status', self::PUBLISHED)
+            ->whereIn('status', ZoomRecording::FINISHED)
+            ->whereNotNull('published_at')
             ->whereNull('archived_at')
             ->latest('recorded_at')
             ->first();
 
-        $published = $recordings()->whereIn('status', self::PUBLISHED)->whereNull('archived_at')->count();
+        $published = $recordings()->whereIn('status', ZoomRecording::FINISHED)->whereNotNull('published_at')->whereNull('archived_at')->count();
+        $waiting = $recordings()->awaitingPublishing()->latest('recorded_at')->get();
         $failed = $recordings()->where('status', 'failed')->latest('recorded_at')->get();
-        $processing = $recordings()->whereNotIn('status', [...self::PUBLISHED, 'failed'])->count();
+        $processing = $recordings()->whereNotIn('status', [...ZoomRecording::FINISHED, 'failed'])->count();
 
         return [
             'headline' => $latest
@@ -57,6 +57,7 @@ class RecordingsDashboard
                 ],
             'stats' => [
                 ['label' => 'Published', 'value' => (string) $published],
+                ['label' => 'Unpublished', 'value' => (string) $waiting->count(), 'tone' => $waiting->isNotEmpty() ? 'warning' : 'muted'],
                 ['label' => 'Processing', 'value' => (string) $processing, 'tone' => $processing > 0 ? 'warning' : 'muted'],
                 ['label' => 'Failed', 'value' => (string) $failed->count(), 'tone' => $failed->isNotEmpty() ? 'danger' : 'muted'],
             ],
@@ -72,12 +73,18 @@ class RecordingsDashboard
                     : 'Retry it from Recordings.',
                 'href' => $href,
                 'tone' => 'danger',
+            ]))->concat($waiting->take(5)->map(fn (ZoomRecording $recording) => [
+                'title' => 'Waiting to be published: '.$recording->serviceTitle(),
+                'detail' => 'It is not on the website yet. Watch it and publish it.',
+                'href' => route('zoom-recordings.review', [$team->slug, $recording->id]),
+                'tone' => 'warning',
             ]))->values()->all(),
             'activity' => $recordings()->latest('updated_at')->limit(5)->get()->map(fn (ZoomRecording $recording) => [
                 'at' => $recording->updated_at->toIso8601String(),
                 'title' => match (true) {
-                    in_array($recording->status, self::PUBLISHED, true) && $recording->isArchived() => 'Recording archived',
-                    in_array($recording->status, self::PUBLISHED, true) => 'Recording published',
+                    in_array($recording->status, ZoomRecording::FINISHED, true) && $recording->isArchived() => 'Recording archived',
+                    in_array($recording->status, ZoomRecording::FINISHED, true) && ! $recording->isPublished() => 'Recording ready to publish',
+                    in_array($recording->status, ZoomRecording::FINISHED, true) => 'Recording published',
                     $recording->status === 'failed' => 'Recording failed',
                     default => 'Recording processing',
                 },

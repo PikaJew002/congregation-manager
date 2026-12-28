@@ -59,6 +59,7 @@ class RecordingUpload
             'service' => filled($data['service'] ?? null) ? $data['service'] : null,
             'recorded_at' => $recordedAt,
             'status' => self::STATUS,
+            'public_token' => ZoomRecording::newPublicToken(),
         ]);
 
         $key = $recording->directory().'/source.mp4';

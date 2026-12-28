@@ -39,7 +39,7 @@ class RecordingTools
     public function present(ZoomRecording $recording, bool $withLog = false): array
     {
         $base = rtrim((string) $recording->team->public_media_url, '/');
-        $published = filled($recording->hls_path) && $base !== '';
+        $hasFiles = filled($recording->hls_path) && $base !== '';
 
         $data = [
             'id' => $recording->id,
@@ -52,13 +52,15 @@ class RecordingTools
             'duration_minutes' => $recording->duration_minutes,
             'state' => $this->state($recording),
             'status' => $recording->status,
+            'published_at' => $recording->published_at?->toIso8601String(),
+            'preview_url' => $recording->previewUrl(),
             'archived_at' => $recording->archived_at?->toIso8601String(),
             'can_delete' => DeleteRecording::canDelete($recording),
             'failed_step' => $recording->failed_step,
             'error' => $recording->error,
-            'hls' => $published ? $base.'/'.$recording->hls_path : null,
-            'mp4' => $published ? $base.'/'.$recording->directory().'/source.mp4' : null,
-            'poster' => $published ? $base.'/'.$recording->directory().'/poster.jpg' : null,
+            'hls' => $hasFiles ? $base.'/'.$recording->hls_path : null,
+            'mp4' => $hasFiles ? $base.'/'.$recording->directory().'/source.mp4' : null,
+            'poster' => $hasFiles ? $base.'/'.$recording->directory().'/poster.jpg' : null,
         ];
 
         if ($withLog) {
@@ -69,13 +71,14 @@ class RecordingTools
         return $data;
     }
 
-    /** One word for what the recording is doing: archived, failed, processing, or published. */
+    /** One word for what the recording is doing: archived, failed, processing, unpublished, or published. */
     public function state(ZoomRecording $recording): string
     {
         return match (true) {
             $recording->isArchived() => 'archived',
             $recording->status === 'failed' => 'failed',
             ! DeleteRecording::canDelete($recording) => 'processing',
+            ! $recording->isPublished() => 'unpublished',
             default => 'published',
         };
     }

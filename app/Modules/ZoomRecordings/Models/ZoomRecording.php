@@ -3,10 +3,14 @@
 namespace App\Modules\ZoomRecordings\Models;
 
 use App\Models\Concerns\BelongsToTeam;
+use App\Storage\CongregationStorage;
 use App\Support\HebrewCalendar;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 
 /**
  * @property int $id
@@ -31,6 +35,8 @@ use Illuminate\Support\Carbon;
  * @property int|null $source_height
  * @property array{id: string, key: string, bytes: int, part_size: int, parts: int}|null $upload
  * @property string|null $hls_path
+ * @property Carbon|null $published_at
+ * @property string|null $public_token
  * @property Carbon|null $archived_at
  * @property list<array{at: string, message: string}>|null $log
  * @property Carbon|null $created_at
@@ -62,6 +68,8 @@ class ZoomRecording extends Model
         'upload',
         'media_step',
         'hls_path',
+        'published_at',
+        'public_token',
         'archived_at',
         'log',
     ];
@@ -71,6 +79,7 @@ class ZoomRecording extends Model
         'download_token',
         'hebcal',
         'upload',
+        'public_token',
     ];
 
     protected function casts(): array
@@ -78,6 +87,7 @@ class ZoomRecording extends Model
         return [
             'recorded_at' => 'datetime',
             'download_token' => 'encrypted',
+            'published_at' => 'datetime',
             'archived_at' => 'datetime',
             'log' => 'array',
             'hebcal' => 'array',
@@ -96,6 +106,69 @@ class ZoomRecording extends Model
     public function isArchived(): bool
     {
         return $this->archived_at !== null;
+    }
+
+    /** Statuses where processing is done. Older recordings ended as "manifested". */
+    public const FINISHED = ['completed', 'manifested'];
+
+    /** Processing is done and there is something to watch. */
+    public function isFinished(): bool
+    {
+        return in_array($this->status, self::FINISHED, true) && filled($this->hls_path);
+    }
+
+    /** Someone put it on the website. An archived recording keeps this, so restoring puts it back. */
+    public function isPublished(): bool
+    {
+        return $this->published_at !== null;
+    }
+
+    /**
+     * Finished recordings nobody has published or archived yet.
+     *
+     * @param  Builder<ZoomRecording>  $query
+     */
+    #[Scope]
+    protected function awaitingPublishing(Builder $query): void
+    {
+        $query->whereIn('status', self::FINISHED)
+            ->whereNotNull('hls_path')
+            ->whereNull('published_at')
+            ->whereNull('archived_at');
+    }
+
+    /** Names a new recording's folder and its preview link, so neither can be guessed. */
+    public static function newPublicToken(): string
+    {
+        return Str::random(40);
+    }
+
+    /** The unlisted page anyone with the link can watch, while there is one. */
+    public function previewUrl(): ?string
+    {
+        return $this->public_token !== null && $this->isFinished() && ! $this->isArchived()
+            ? route('zoom-recordings.preview', $this->public_token)
+            : null;
+    }
+
+    /**
+     * What a page needs to play the recording.
+     *
+     * @return array{title: string, service_title: string, speaker: string|null, torah_portion: string|null, hls: string|null, mp4: string|null, poster: string|null}
+     */
+    public function forPlayer(): array
+    {
+        $url = fn (string $path) => $this->isFinished() ? CongregationStorage::publicUrl($this->team, $path) : null;
+
+        return [
+            'title' => $this->title,
+            'service_title' => $this->serviceTitle(),
+            'speaker' => $this->speaker ?: null,
+            'torah_portion' => $this->torah_portion ?: null,
+            'hls' => $url((string) $this->hls_path),
+            'mp4' => $url($this->directory().'/source.mp4'),
+            'poster' => $url($this->directory().'/poster.jpg'),
+        ];
     }
 
     public const DEFAULT_SERVICE = HebrewCalendar::DEFAULT_SERVICE;
@@ -130,6 +203,12 @@ class ZoomRecording extends Model
     {
         $prefix = trim(ZoomRecordingSetting::forTeam($this->team)->r2_prefix, '/');
 
-        return $prefix.'/'.$this->id;
+        return $prefix.'/'.$this->folder();
+    }
+
+    /** Recordings from before public_token are in a folder named by id alone. */
+    public function folder(): string
+    {
+        return $this->public_token === null ? (string) $this->id : $this->id.'-'.$this->public_token;
     }
 }

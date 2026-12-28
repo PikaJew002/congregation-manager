@@ -42,6 +42,8 @@ void createInertiaApp({
             case name.startsWith('invitations/'):
             case name === 'email/Unsubscribe':
                 return AuthLayout;
+            case name === 'zoom-recordings/Preview':
+                return null;
             case name.startsWith('settings/'):
             case name.startsWith('teams/'):
                 return [AppLayout, SettingsLayout];

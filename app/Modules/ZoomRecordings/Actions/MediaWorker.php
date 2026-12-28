@@ -16,7 +16,8 @@ use Throwable;
  *
  * Steps run in this order: download, one rendition per size the source is
  * tall enough for, poster. After the poster, Laravel writes the master
- * playlist and the public manifest itself. A step key is what lands in
+ * playlist itself and runs UpdateManifest, which emails the admins that the
+ * recording is ready to publish. A step key is what lands in
  * failed_step, so the retry button resumes at the step that failed.
  */
 class MediaWorker

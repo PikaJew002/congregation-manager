@@ -10,6 +10,7 @@ use App\Modules\ZoomRecordings\Mcp\Tools\ArchiveRecording;
 use App\Modules\ZoomRecordings\Mcp\Tools\DeleteRecordingTool;
 use App\Modules\ZoomRecordings\Mcp\Tools\GetRecording;
 use App\Modules\ZoomRecordings\Mcp\Tools\ListRecordings;
+use App\Modules\ZoomRecordings\Mcp\Tools\PublishRecordingTool;
 use App\Modules\ZoomRecordings\Mcp\Tools\RestoreRecording;
 use App\Modules\ZoomRecordings\Mcp\Tools\RetryRecording;
 use App\Modules\ZoomRecordings\Mcp\Tools\UpdateRecordingDetails;
@@ -59,6 +60,7 @@ class ZoomRecordingsModule implements ModuleDefinition, ProvidesDashboard
             ListRecordings::class,
             GetRecording::class,
             UpdateRecordingDetails::class,
+            PublishRecordingTool::class,
             ArchiveRecording::class,
             RestoreRecording::class,
             RetryRecording::class,
@@ -68,7 +70,7 @@ class ZoomRecordingsModule implements ModuleDefinition, ProvidesDashboard
 
     public function mcpInstructions(): string
     {
-        return 'Zoom cloud recordings of services are downloaded, converted for streaming and published to the congregation website automatically. Find recordings with list-recordings (view current, archived, failed or all) and read one with get-recording. Use update-recording to set the title, service name, speaker or Torah portion; send only what changes. The service name is shown with the date added, such as "Shabbat Morning Service - Nov 21, 2026". archive-recording takes a recording off the website but keeps it; restore-recording brings it back. retry-recording reruns a failed recording from the step that failed. delete-recording removes a recording and all its files for good: only use it when the person clearly asks to delete, and prefer archiving otherwise. Recording settings, such as the Zoom webhook secret and time zone, are only in the web app.';
+        return 'Zoom cloud recordings of services are downloaded and converted for streaming automatically, then wait as unpublished until someone publishes them to the congregation website. publish-recording publishes one: only use it when the person asks. An unpublished recording has a preview_url anyone with the link can watch. Find recordings with list-recordings (view current, unpublished, archived, failed or all) and read one with get-recording. Use update-recording to set the title, service name, speaker or Torah portion; send only what changes. The service name is shown with the date added, such as "Shabbat Morning Service - Nov 21, 2026". archive-recording takes a recording off the website but keeps it; restore-recording brings it back as it was. retry-recording reruns a failed recording from the step that failed. delete-recording removes a recording and all its files for good: only use it when the person clearly asks to delete, and prefer archiving otherwise. Recording settings, such as the Zoom webhook secret and time zone, are only in the web app.';
     }
 
     public function dashboard(Team $team): array

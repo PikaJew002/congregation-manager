@@ -90,6 +90,7 @@ class UpdateManifestTest extends TestCase
             'recorded_at' => $date ? $date.' 17:00:00' : null,
             'status' => 'uploaded',
             'hls_path' => 'recordings/x/playlist.m3u8',
+            'published_at' => now(),
         ]);
     }
 

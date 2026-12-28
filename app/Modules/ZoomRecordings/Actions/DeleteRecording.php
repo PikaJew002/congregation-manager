@@ -39,7 +39,7 @@ class DeleteRecording
         }
 
         $directory = $recording->directory();
-        if (! str_ends_with($directory, '/'.$recording->id)) {
+        if (! str_ends_with($directory, '/'.$recording->folder())) {
             throw new RuntimeException('Refusing to delete an unexpected folder: '.$directory);
         }
 

@@ -181,6 +181,18 @@ class Team extends Model
         return CarbonImmutable::parse($value, $this->localTimezone())->setTimezone($this->localTimezone())->toDateString();
     }
 
+    /**
+     * The owner and super admins.
+     *
+     * @return Collection<int, User>
+     */
+    public function privilegedMembers(): Collection
+    {
+        return $this->members()
+            ->wherePivotIn('role', [TeamRole::Owner->value, TeamRole::SuperAdmin->value])
+            ->get();
+    }
+
     public function privilegedMemberCount(): int
     {
         return $this->memberships()

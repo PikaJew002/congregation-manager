@@ -83,6 +83,7 @@ class ZoomWebhookController extends Controller
                 'download_token' => $downloadToken,
                 'recording_file_id' => $file['id'] ?? null,
                 'status' => 'received',
+                'public_token' => ZoomRecording::newPublicToken(),
             ],
         );
 

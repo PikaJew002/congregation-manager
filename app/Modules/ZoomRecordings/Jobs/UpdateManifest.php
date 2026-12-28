@@ -4,10 +4,18 @@ namespace App\Modules\ZoomRecordings\Jobs;
 
 use App\Modules\ZoomRecordings\Models\ZoomRecording;
 use App\Modules\ZoomRecordings\Models\ZoomRecordingSetting;
+use App\Modules\ZoomRecordings\Notifications\RecordingReady;
 use App\Storage\CongregationStorage;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\Notification;
 
+/**
+ * The last step for every recording, and rerun when its details change: puts
+ * a published recording in the website's recordings.json, or takes an
+ * archived one out. The first time an unpublished recording gets here, the
+ * congregation's admins are emailed that it is ready.
+ */
 class UpdateManifest implements ShouldQueue
 {
     use Queueable;
@@ -20,6 +28,25 @@ class UpdateManifest implements ShouldQueue
     public function handle(): void
     {
         $recording = ZoomRecording::query()->with('team')->findOrFail($this->recordingId);
+        $firstFinish = ! in_array($recording->status, ZoomRecording::FINISHED, true);
+
+        // An unpublished recording was never on the website, so there is
+        // nothing to add or take off.
+        if ($recording->isPublished()) {
+            $this->writeManifest($recording);
+        }
+
+        $recording->update(['status' => 'completed']);
+        $recording->note($recording->isPublished() ? 'Updated recordings manifest.' : 'Not published yet, so the website list was left alone.');
+
+        if ($firstFinish && ! $recording->isPublished() && ! $recording->isArchived()) {
+            // The recording is finished either way; a mail problem must not fail it.
+            rescue(fn () => Notification::send($recording->team->privilegedMembers(), new RecordingReady($recording)));
+        }
+    }
+
+    private function writeManifest(ZoomRecording $recording): void
+    {
         $settings = ZoomRecordingSetting::forTeam($recording->team);
         $prefix = trim($settings->r2_prefix, '/');
         $team = $recording->team;
@@ -54,8 +81,5 @@ class UpdateManifest implements ShouldQueue
             'ContentType' => 'application/json',
             'CacheControl' => 'public, max-age=60',
         ]);
-
-        $recording->update(['status' => 'completed']);
-        $recording->note('Updated recordings manifest.');
     }
 }

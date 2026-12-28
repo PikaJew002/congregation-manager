@@ -140,7 +140,7 @@ class MediaWorkerTest extends TestCase
         $this->assertSame('poster', $recording->fresh()->media_step);
     }
 
-    public function test_the_poster_finishes_with_the_master_playlist_and_manifest(): void
+    public function test_the_poster_finishes_with_the_master_playlist_and_leaves_the_recording_unpublished(): void
     {
         $recording = $this->recording(['media_step' => 'poster', 'source_path' => 'x', 'source_height' => 720]);
 
@@ -155,7 +155,8 @@ class MediaWorkerTest extends TestCase
         $this->assertStringContainsString("BANDWIDTH=1448000,RESOLUTION=1280x720\n720p/playlist.m3u8", $master);
         $this->assertStringNotContainsString('1080p', $master);
         $this->assertStringNotContainsString('360p', $master);
-        CongregationStorage::disk($recording->team)->assertExists('recordings/recordings.json');
+        $this->assertNull($recording->published_at);
+        CongregationStorage::disk($recording->team)->assertMissing('recordings/recordings.json');
     }
 
     public function test_retrying_the_manifest_clears_the_earlier_error(): void

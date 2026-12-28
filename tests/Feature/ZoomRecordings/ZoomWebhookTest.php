@@ -93,6 +93,8 @@ class ZoomWebhookTest extends TestCase
 
         $this->assertDatabaseCount('zoom_recordings', 1);
         $recording = ZoomRecording::query()->firstOrFail();
+        $this->assertMatchesRegularExpression('/^[A-Za-z0-9]{40}$/', (string) $recording->public_token);
+        $this->assertNull($recording->published_at);
         $this->assertSame('https://zoom.example/download', $recording->download_url);
         $this->assertSame('token', $recording->download_token);
         $this->assertSame('2026-11-01 14:00:00', $recording->getRawOriginal('recorded_at'));
