@@ -8,6 +8,7 @@ use App\Modules\ZoomRecordings\Console\CleanupPlatformStorageCommand;
 use App\Modules\ZoomRecordings\Console\LookUpHebcalCommand;
 use App\Modules\ZoomRecordings\Console\MoveToCongregationStorageCommand;
 use App\Modules\ZoomRecordings\Http\Controllers\MediaWorkerCallbackController;
+use App\Modules\ZoomRecordings\Http\Controllers\RecordingPreviewController;
 use App\Modules\ZoomRecordings\Http\Controllers\ZoomWebhookController;
 use App\Support\Modules\ModuleRegistry;
 use Illuminate\Support\Facades\Route;
@@ -37,6 +38,11 @@ class ZoomRecordingsServiceProvider extends ServiceProvider
             ->prefix('{current_team}/recordings')
             ->name('zoom-recordings.')
             ->group(__DIR__.'/routes/web.php');
+
+        Route::middleware('web')
+            ->get('watch/{token}', RecordingPreviewController::class)
+            ->where('token', '[A-Za-z0-9]{40}')
+            ->name('zoom-recordings.preview');
 
         Route::middleware('web')
             ->post('webhooks/zoom/{team:uuid}', ZoomWebhookController::class)

@@ -150,7 +150,7 @@ class HebcalTest extends TestCase
     public function test_a_lookup_on_a_published_recording_updates_the_manifest(): void
     {
         $this->hebcal([['title' => 'Parashat Vayetzei', 'category' => 'parashat']]);
-        $recording = $this->recording('2026-11-21 17:00:00', ['hls_path' => 'recordings/1/playlist.m3u8', 'status' => 'completed']);
+        $recording = $this->recording('2026-11-21 17:00:00', ['hls_path' => 'recordings/1/playlist.m3u8', 'status' => 'completed', 'published_at' => now()]);
 
         app(LookUpHebcal::class)->handle($recording);
 
@@ -165,7 +165,7 @@ class HebcalTest extends TestCase
     public function test_the_manifest_uses_the_local_date_for_an_evening_service(): void
     {
         Http::fake([HebrewCalendar::URL.'*' => Http::response(['items' => [['title' => 'Erev Yom Kippur', 'category' => 'holiday', 'subcat' => 'major']]])]);
-        $recording = $this->recording('2026-09-21 00:30:00', ['hls_path' => 'recordings/1/playlist.m3u8', 'speaker' => 'Rabbi Levi']);
+        $recording = $this->recording('2026-09-21 00:30:00', ['hls_path' => 'recordings/1/playlist.m3u8', 'speaker' => 'Rabbi Levi', 'published_at' => now()]);
 
         app(LookUpHebcal::class)->handle($recording);
 

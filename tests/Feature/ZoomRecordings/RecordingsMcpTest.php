@@ -13,6 +13,7 @@ use App\Modules\ZoomRecordings\Mcp\Tools\ArchiveRecording;
 use App\Modules\ZoomRecordings\Mcp\Tools\DeleteRecordingTool;
 use App\Modules\ZoomRecordings\Mcp\Tools\GetRecording;
 use App\Modules\ZoomRecordings\Mcp\Tools\ListRecordings;
+use App\Modules\ZoomRecordings\Mcp\Tools\PublishRecordingTool;
 use App\Modules\ZoomRecordings\Mcp\Tools\RestoreRecording;
 use App\Modules\ZoomRecordings\Mcp\Tools\RetryRecording;
 use App\Modules\ZoomRecordings\Mcp\Tools\UpdateRecordingDetails;
@@ -55,7 +56,7 @@ class RecordingsMcpTest extends TestCase
     {
         $names = $this->toolNames($this->server());
 
-        foreach (['list-recordings', 'get-recording', 'update-recording', 'archive-recording', 'restore-recording', 'retry-recording', 'delete-recording', 'search-library', 'generate-deck'] as $tool) {
+        foreach (['list-recordings', 'get-recording', 'update-recording', 'publish-recording', 'archive-recording', 'restore-recording', 'retry-recording', 'delete-recording', 'search-library', 'generate-deck'] as $tool) {
             $this->assertContains($tool, $names);
         }
     }
@@ -123,6 +124,28 @@ class RecordingsMcpTest extends TestCase
             ->assertOk()
             ->assertSee('Vayera')
             ->assertDontSee('Toldot');
+    }
+
+    public function test_an_unpublished_recording_is_listed_and_can_be_published(): void
+    {
+        $this->recording('2026-11-14', 'Toldot');
+        $waiting = $this->recording('2026-11-21', 'Vayetzei', ['published_at' => null, 'public_token' => ZoomRecording::newPublicToken()]);
+
+        $this->server()->tool(ListRecordings::class, ['view' => 'unpublished'])
+            ->assertOk()
+            ->assertStructuredContent(fn ($json) => $json->has('recordings', 1)
+                ->where('recordings.0.id', $waiting->id)
+                ->where('recordings.0.state', 'unpublished')
+                ->where('recordings.0.preview_url', $waiting->previewUrl())
+                ->etc());
+
+        $this->server()->tool(PublishRecordingTool::class, ['id' => $waiting->id])
+            ->assertOk()
+            ->assertStructuredContent(fn ($json) => $json->where('state', 'published')->etc());
+        $this->assertContains($waiting->id, array_column($this->feed(), 'id'));
+
+        $archived = $this->recording('2026-11-28', 'Vayishlach', ['published_at' => null, 'archived_at' => now()]);
+        $this->server()->tool(PublishRecordingTool::class, ['id' => $archived->id])->assertHasErrors();
     }
 
     public function test_listing_pages_with_a_cursor(): void
@@ -297,6 +320,7 @@ class RecordingsMcpTest extends TestCase
             'recorded_at' => $date.' 17:00:00',
             'status' => 'completed',
             'hls_path' => 'placeholder',
+            'published_at' => now(),
         ]);
 
         if ($recording->hls_path === 'placeholder') {

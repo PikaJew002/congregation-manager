@@ -184,6 +184,7 @@ class DeleteAndArchiveTest extends TestCase
             'recorded_at' => $date.' 17:00:00',
             'status' => 'completed',
             'hls_path' => 'placeholder',
+            'published_at' => now(),
         ]);
 
         if ($recording->hls_path === 'placeholder') {

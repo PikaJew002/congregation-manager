@@ -56,7 +56,10 @@ const statTone: Record<DashboardTone, string> = {
             </p>
         </div>
 
-        <dl class="grid grid-cols-3 gap-2 border-t pt-4">
+        <dl
+            class="grid gap-2 border-t pt-4"
+            :class="card.stats.length === 4 ? 'grid-cols-2' : 'grid-cols-3'"
+        >
             <div v-for="stat in card.stats" :key="stat.label" class="min-w-0">
                 <dt class="text-xs leading-tight text-muted-foreground">
                     {{ stat.label }}

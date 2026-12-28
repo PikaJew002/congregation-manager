@@ -19,7 +19,7 @@ class RestoreRecording extends Tool
 
     protected string $name = 'restore-recording';
 
-    protected string $description = 'Bring an archived recording back to the website, in date order. Restoring a recording that is not archived changes nothing.';
+    protected string $description = 'Bring an archived recording back. One that was published returns to the website, in date order; one that never was is unpublished again. Restoring a recording that is not archived changes nothing.';
 
     public function __construct(
         private RecordingTools $tools,

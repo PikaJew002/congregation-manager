@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
-import { Archive, ArchiveRestore, Pencil, Trash2, Upload } from '@lucide/vue';
+import {
+    Archive,
+    ArchiveRestore,
+    Globe,
+    Pencil,
+    Trash2,
+    Upload,
+} from '@lucide/vue';
 import { computed, onUnmounted, ref, watch } from 'vue';
 import Heading from '@/components/Heading.vue';
 import { Badge } from '@/components/ui/badge';
@@ -8,7 +15,13 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatDateTime } from '@/lib/format';
-import { index, retry, settings, update } from '@/routes/zoom-recordings';
+import {
+    index,
+    publish,
+    retry,
+    settings,
+    update,
+} from '@/routes/zoom-recordings';
 import type { Team } from '@/types';
 import DeleteRecordingModal from '../components/DeleteRecordingModal.vue';
 import UploadRecordingDialog from '../components/UploadRecordingDialog.vue';
@@ -181,6 +194,12 @@ watch(
 
 onUnmounted(stopPolling);
 
+/** Processed, but nobody has put it on the website yet. */
+const isUnpublished = (recording: ZoomRecording) =>
+    (recording.status === 'completed' || recording.status === 'manifested') &&
+    recording.hls_path !== null &&
+    recording.published_at === null;
+
 const statusVariant = (
     status: RecordingStatus,
 ): 'default' | 'secondary' | 'destructive' => {
@@ -235,6 +254,12 @@ const save = (recording: ZoomRecording, changes: Changes) => {
     });
 };
 
+const publishRecording = (recording: ZoomRecording) => {
+    router.visit(publish([teamSlug.value, recording.id]), {
+        preserveScroll: true,
+    });
+};
+
 const retryRecording = (recording: ZoomRecording) => {
     router.visit(retry([teamSlug.value, recording.id]), {
         preserveScroll: true,
@@ -249,7 +274,7 @@ const retryRecording = (recording: ZoomRecording) => {
         <div class="flex flex-wrap items-start justify-between gap-4">
             <Heading
                 title="Recordings"
-                description="Zoom cloud recordings are downloaded, converted for streaming, and published to the website automatically."
+                description="Zoom cloud recordings are downloaded and converted for streaming automatically. Publish each one to put it on the website."
             />
             <div class="flex items-center gap-3">
                 <span
@@ -433,11 +458,29 @@ const retryRecording = (recording: ZoomRecording) => {
                             Archived
                         </Badge>
                         <Badge
+                            v-else-if="isUnpublished(recording)"
+                            variant="outline"
+                        >
+                            Unpublished
+                        </Badge>
+                        <Badge
                             v-else
                             :variant="statusVariant(recording.status)"
                         >
                             {{ statusLabels[recording.status] }}
                         </Badge>
+                        <Button
+                            v-if="
+                                isUnpublished(recording) &&
+                                !recording.archived_at
+                            "
+                            size="sm"
+                            :aria-label="`Publish ${recording.title}`"
+                            @click="publishRecording(recording)"
+                        >
+                            <Globe class="h-3.5 w-3.5" />
+                            Publish
+                        </Button>
                         <Button
                             v-if="recording.archived_at"
                             size="sm"
@@ -504,6 +547,15 @@ const retryRecording = (recording: ZoomRecording) => {
                 </div>
 
                 <div class="mt-3 flex flex-wrap items-center gap-4 text-sm">
+                    <a
+                        v-if="recording.preview_url"
+                        :href="recording.preview_url"
+                        target="_blank"
+                        rel="noopener"
+                        class="text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                    >
+                        Preview link
+                    </a>
                     <a
                         v-if="playlistUrl(recording)"
                         :href="playlistUrl(recording) ?? undefined"

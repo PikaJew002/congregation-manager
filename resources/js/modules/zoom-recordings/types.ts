@@ -34,9 +34,23 @@ export type ZoomRecording = {
     failed_step: RecordingStep | null;
     error: string | null;
     hls_path: string | null;
+    published_at: string | null;
+    /** The unlisted page anyone with the link can watch. */
+    preview_url: string | null;
     archived_at: string | null;
     log: Array<{ at: string; message: string }> | null;
     created_at: string;
+};
+
+/** What a page needs to play a recording. */
+export type PlayerRecording = {
+    title: string;
+    service_title: string;
+    speaker: string | null;
+    torah_portion: string | null;
+    hls: string | null;
+    mp4: string | null;
+    poster: string | null;
 };
 
 export type ZoomRecordingSettings = {

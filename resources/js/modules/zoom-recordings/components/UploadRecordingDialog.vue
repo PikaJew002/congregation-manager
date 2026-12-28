@@ -213,8 +213,8 @@ const close = (open: boolean) => {
                 <DialogTitle>Upload a recording</DialogTitle>
                 <DialogDescription>
                     For when Zoom does not send a recording. Download the MP4
-                    from Zoom, then upload it here. It is converted and
-                    published like any other recording.
+                    from Zoom, then upload it here. It is converted like any
+                    other recording, then waits for you to publish it.
                 </DialogDescription>
             </DialogHeader>
 
@@ -307,8 +307,8 @@ const close = (open: boolean) => {
             </div>
 
             <p v-else-if="phase === 'done'" class="text-sm">
-                Uploaded. The recording is being converted and will appear on
-                the website when it is done.
+                Uploaded. The recording is being converted. You can publish it
+                to the website when it is done.
             </p>
 
             <DialogFooter class="gap-2">

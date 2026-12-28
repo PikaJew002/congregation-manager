@@ -68,6 +68,8 @@ The theme color beside it colors buttons and links on the public pages. `lib/the
 2. Open Recording settings in the app. Copy the webhook URL. It looks like `https://your-app.example/webhooks/zoom/{congregation-uuid}`. Paste that URL and the Zoom secret token into the app.
 3. Set the public base URL to `R2_PUBLIC_URL` plus the prefix you store recordings under. The player reads `{prefix}/recordings.json`.
 
+New recordings, from Zoom or uploaded, are not on the website until someone publishes them. When one finishes processing, the owner and super admins get an email from the platform's mailer (`MAIL_*`, not the congregation's account) with a link to publish it and an unlisted preview link anyone can watch. The email is queued on the default connection. Unpublished video files are in the public bucket too, in a folder named with a random token.
+
 Allow the website that plays the recordings to read the HLS files. On the public R2 bucket, add a CORS rule:
 
 ```json

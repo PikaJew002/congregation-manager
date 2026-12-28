@@ -20,7 +20,11 @@ class ZoomRecordingController extends Controller
     public function index(Team $current_team): Response
     {
         return Inertia::render('zoom-recordings/Index', [
-            'recordings' => ZoomRecording::query()->forTeam($current_team)->latest()->limit(100)->get(),
+            'recordings' => ZoomRecording::query()->forTeam($current_team)->with('team')->latest()->limit(100)->get()
+                ->map(fn (ZoomRecording $recording) => [
+                    ...$recording->withoutRelations()->toArray(),
+                    'preview_url' => $recording->previewUrl(),
+                ]),
             'publicBaseUrl' => $current_team->public_media_url,
             'timezone' => $current_team->localTimezone(),
             'defaultService' => ZoomRecording::DEFAULT_SERVICE,

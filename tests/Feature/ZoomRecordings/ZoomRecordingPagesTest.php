@@ -84,7 +84,7 @@ class ZoomRecordingPagesTest extends TestCase
         $this->assertNull(ZoomRecordingSetting::forTeam($team)->fresh()->webhook_secret);
     }
 
-    public function test_editing_an_unpublished_recording_does_not_touch_the_manifest(): void
+    public function test_editing_a_processing_recording_does_not_touch_the_manifest(): void
     {
         [$team, $owner] = $this->owner();
         CongregationStorage::fake($team);
@@ -103,7 +103,7 @@ class ZoomRecordingPagesTest extends TestCase
     {
         [$team, $owner] = $this->owner();
         CongregationStorage::fake($team);
-        $recording = $this->recording($team, ['status' => 'completed', 'hls_path' => 'recordings/1/playlist.m3u8']);
+        $recording = $this->recording($team, ['status' => 'completed', 'hls_path' => 'recordings/1/playlist.m3u8', 'published_at' => now()]);
 
         $this->actingAs($owner)
             ->patch(route('zoom-recordings.update', [$team->slug, $recording]), ['title' => 'Sunday', 'archived' => false])
