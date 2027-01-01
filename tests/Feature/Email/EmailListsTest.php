@@ -236,7 +236,7 @@ class EmailListsTest extends TestCase
         $this->get(route('email.recipients', $team->slug))
             ->assertInertia(fn (Assert $page) => $page->component('email/Recipients')
                 ->where('lists.0.members_count', 2)
-                ->has('recipients.0.lists', 1));
+                ->has('recipients.data.0.lists', 1));
 
         $this->delete(route('email.lists.destroy', [$team->slug, $board]));
         $this->assertSame(0, EmailList::query()->count());

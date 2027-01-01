@@ -80,6 +80,7 @@ class DeliveriesListTest extends TestCase
         $this->assertListed(['q' => 'cohen'], ['jane.doe@shalom.org']);
         $this->assertListed(['q' => 'jane.doe@shalom.org'], ['jane.doe@shalom.org']);
         $this->assertListed(['q' => 'shalom jane'], ['jane.doe@shalom.org']);
+        $this->assertListed(['q' => 'ohe'], ['jane.doe@shalom.org']);
 
         $jane->recipient->update(['name' => 'Jane Levi']);
         $this->assertListed(['q' => 'cohen'], []);

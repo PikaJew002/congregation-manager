@@ -56,7 +56,7 @@ class RunController extends Controller
                 $deliveries()
                     ->with('recipient:id,email,name,status')
                     ->when($status, fn ($query) => $query->where('status', $status))
-                    ->when($search->value() !== '', fn ($query) => $query->whereHas('recipient', fn ($recipient) => $search->apply($recipient))),
+                    ->when($search->value() !== '', fn ($query) => $query->whereHas('recipient', fn ($recipient) => $recipient->matching($search))),
             )),
             'sort' => $sort->value(),
             'search' => $search->value(),

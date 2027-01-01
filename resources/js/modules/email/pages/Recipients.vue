@@ -5,10 +5,15 @@ import { computed, ref } from 'vue';
 import type { VNode } from 'vue';
 import Heading from '@/components/Heading.vue';
 import InputError from '@/components/InputError.vue';
+import ListPagination from '@/components/ListPagination.vue';
+import ListSearch from '@/components/ListSearch.vue';
+import ListSort from '@/components/ListSort.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { visitList } from '@/lib/list';
+import type { ListPage, SortOption } from '@/lib/list';
 import { recipients as recipientsRoute } from '@/routes/email';
 import {
     destroy as destroyList,
@@ -25,7 +30,13 @@ import { formatDateTime, statusVariant } from '../format';
 import type { EmailList, EmailRecipient } from '../types';
 
 const props = defineProps<{
-    recipients: EmailRecipient[];
+    recipients: ListPage<EmailRecipient>;
+    sort: string;
+    search: string;
+    /** A list's id, 'none' for contacts on no list, or null for everyone. */
+    list: number | 'none' | null;
+    /** Of all contacts, whatever the list is showing. */
+    counts: { total: number; subscribed: number };
     lists: EmailList[];
 }>();
 
@@ -43,9 +54,6 @@ defineOptions({
 const page = usePage();
 
 let teamSlug = computed(() => page.props.currentTeam?.slug ?? '');
-let search = ref('');
-// 'all', 'none' (on no list), or a list id.
-let listFilter = ref<string>('all');
 let editingList = ref<number | null>(null);
 let editingContact = ref<number | null>(null);
 
@@ -56,34 +64,17 @@ let listNames = computed(
     () => new Map(props.lists.map((list) => [list.id, list.name])),
 );
 
-let subscribedCount = computed(
-    () => props.recipients.filter((r) => r.status === 'subscribed').length,
-);
+const sortOptions: SortOption[] = [
+    { value: 'email', label: 'Email', kind: 'text' },
+    { value: 'name', label: 'Name', kind: 'text' },
+    { value: 'created_at', label: 'Added', kind: 'date' },
+];
 
-let filteredRecipients = computed(() => {
-    const term = search.value.trim().toLowerCase();
+// Refining a search replaces it, so Back leaves it in one step.
+const searchFor = (term: string) =>
+    visitList({ q: term || null }, { replace: props.search !== '' });
 
-    return props.recipients.filter((r) => {
-        const lists = r.lists ?? [];
-
-        if (listFilter.value === 'none' && lists.length > 0) {
-            return false;
-        }
-
-        if (
-            !['all', 'none'].includes(listFilter.value) &&
-            !lists.some((list) => String(list.id) === listFilter.value)
-        ) {
-            return false;
-        }
-
-        return (
-            !term ||
-            r.email.includes(term) ||
-            (r.name ?? '').toLowerCase().includes(term)
-        );
-    });
-});
+const showList = (list: string) => visitList({ list: list || null });
 
 const focusInput = (vnode: VNode) => {
     (vnode.el as HTMLInputElement | null)?.focus();
@@ -160,11 +151,6 @@ const deleteList = (list: EmailList) => {
     router.visit(destroyList([teamSlug.value, list.id]), {
         preserveScroll: true,
         preserveState: true,
-        onSuccess: () => {
-            if (listFilter.value === String(list.id)) {
-                listFilter.value = 'all';
-            }
-        },
     });
 };
 </script>
@@ -175,7 +161,7 @@ const deleteList = (list: EmailList) => {
     <div class="flex flex-col space-y-10 p-4">
         <Heading
             title="Contacts & lists"
-            :description="`${subscribedCount} subscribed of ${recipients.length} contacts. Each email goes to the lists and people you choose for it.`"
+            :description="`${counts.subscribed} subscribed of ${counts.total} contacts. Each email goes to the lists and people you choose for it.`"
         />
 
         <div class="space-y-4">
@@ -260,7 +246,7 @@ const deleteList = (list: EmailList) => {
                         <button
                             type="button"
                             class="text-sm text-muted-foreground underline-offset-4 hover:underline"
-                            @click="listFilter = String(list.id)"
+                            @click="showList(String(list.id))"
                         >
                             {{ list.members_count }}
                             {{ list.members_count === 1 ? 'person' : 'people' }}
@@ -346,36 +332,48 @@ const deleteList = (list: EmailList) => {
             <Button type="submit" :disabled="processing">Add contacts</Button>
         </Form>
 
-        <div class="space-y-4">
-            <div class="flex flex-wrap items-center justify-between gap-4">
-                <Heading variant="small" title="Contacts" />
-                <div class="flex flex-wrap gap-2">
+        <div id="contacts" class="scroll-mt-4 space-y-4">
+            <Heading variant="small" title="Contacts" />
+
+            <div
+                v-if="counts.total > 0"
+                class="flex flex-wrap items-center justify-between gap-3"
+            >
+                <div class="flex flex-wrap items-center gap-3">
+                    <ListSearch
+                        :model-value="search"
+                        placeholder="Search name or email"
+                        class="h-8 w-64"
+                        @update:model-value="searchFor"
+                    />
                     <select
-                        v-model="listFilter"
-                        :class="selectClass"
+                        :value="list ?? ''"
+                        :class="[selectClass, 'h-8 max-w-64']"
                         aria-label="Show contacts on"
+                        @change="
+                            showList(($event.target as HTMLSelectElement).value)
+                        "
                     >
-                        <option value="all">All contacts</option>
+                        <option value="">All contacts</option>
                         <option
-                            v-for="list in lists"
-                            :key="list.id"
-                            :value="String(list.id)"
+                            v-for="option in lists"
+                            :key="option.id"
+                            :value="option.id"
                         >
-                            On {{ list.name }}
+                            On {{ option.name }}
                         </option>
                         <option value="none">On no list</option>
                     </select>
-                    <Input
-                        v-model="search"
-                        type="search"
-                        placeholder="Search by name or email"
-                        class="max-w-xs"
-                    />
                 </div>
+                <ListSort
+                    :model-value="sort"
+                    :options="sortOptions"
+                    @update:model-value="(value) => visitList({ sort: value })"
+                />
             </div>
 
             <p
-                v-if="recipients.length === 0"
+                v-if="counts.total === 0"
                 class="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground"
             >
                 No contacts yet.
@@ -395,7 +393,7 @@ const deleteList = (list: EmailList) => {
                     </thead>
                     <tbody>
                         <tr
-                            v-for="recipient in filteredRecipients"
+                            v-for="recipient in recipients.data"
                             :key="recipient.id"
                             class="border-t align-top"
                         >
@@ -592,7 +590,7 @@ const deleteList = (list: EmailList) => {
                                 </div>
                             </td>
                         </tr>
-                        <tr v-if="filteredRecipients.length === 0">
+                        <tr v-if="recipients.total === 0">
                             <td
                                 colspan="6"
                                 class="px-4 py-6 text-center text-muted-foreground"
@@ -603,6 +601,12 @@ const deleteList = (list: EmailList) => {
                     </tbody>
                 </table>
             </div>
+
+            <ListPagination
+                :page="recipients"
+                label="Contacts pages"
+                list-id="contacts"
+            />
         </div>
     </div>
 </template>
