@@ -10,18 +10,20 @@
     },
     // Secrets (wrangler secret put): MEDIA_WORKER_SECRET. Storage access comes
     // with each job as a temporary credential for the congregation's bucket.
+    // max_instances caps how many containers of each size run at once. Steps
+    // past the cap wait for a free one (see waitForCapacity in src/index.ts).
     "containers": [
         {
             "class_name": "MediaSmall",
             "image": "./container/Dockerfile",
             "instance_type": "basic",
-            "max_instances": 3,
+            "max_instances": 20,
         },
         {
             "class_name": "MediaLarge",
             "image": "./container/Dockerfile",
             "instance_type": "standard-1",
-            "max_instances": 2,
+            "max_instances": 20,
         },
     ],
     "durable_objects": {

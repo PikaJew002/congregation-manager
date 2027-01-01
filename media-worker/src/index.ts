@@ -49,11 +49,17 @@ interface Running {
     job: Job;
     started_at: number;
     attempts: number;
+    /** No container was free on the last try; the watchdog tries again. */
+    waiting?: boolean;
+    /** When the first try found no free container. */
+    waiting_since?: number;
 }
 
 const SIGNATURE_HEADER = 'X-Media-Signature';
 const MAX_SKEW_SECONDS = 300;
 const MAX_ATTEMPTS = 3;
+// Laravel's STALL_HOURS must cover this wait plus the longest encode.
+const MAX_WAIT_HOURS = 2;
 
 export default {
     async fetch(request: Request, env: Env): Promise<Response> {
@@ -213,6 +219,8 @@ class MediaContainer extends Container<Env> {
      * Runs from the alarm every minute while a step is stored as running. If the
      * run behind it was lost, start it again (twice at most), then give up and
      * report a failure so Laravel shows the retry button instead of hanging.
+     * A step waiting for a free container is also started again from here, and
+     * that does not count as a lost run.
      */
     async watchdog(): Promise<void> {
         const running = await this.ctx.storage.get<Running>('running');
@@ -220,7 +228,14 @@ class MediaContainer extends Container<Env> {
             return;
         }
 
-        if (!this.active) {
+        if (!this.active && running.waiting) {
+            await this.ctx.storage.put<Running>('running', {
+                ...running,
+                waiting: false,
+                started_at: Date.now(),
+            });
+            this.launch(running.job);
+        } else if (!this.active) {
             if (running.attempts >= MAX_ATTEMPTS) {
                 await this.ctx.storage.delete('running');
                 const [step, rendition] = running.key.split(':') as [
@@ -289,6 +304,19 @@ class MediaContainer extends Container<Env> {
                 this.defaultPort,
             );
             const text = await response.text();
+
+            // The container itself always answers 200. These come from the
+            // library: 503 when no instance is free, 429 when starts are rate
+            // limited. Neither is a failure of the step, so wait for a slot.
+            if (response.status === 503 || response.status === 429) {
+                if (await this.waitForCapacity(job, response.status)) {
+                    return;
+                }
+                throw new Error(
+                    `no container was free for ${MAX_WAIT_HOURS} hours`,
+                );
+            }
+
             const last = text.trim().split('\n').pop() ?? '';
 
             try {
@@ -327,6 +355,36 @@ class MediaContainer extends Container<Env> {
             job.rendition ?? null,
             result,
         );
+    }
+
+    /**
+     * Leave the step stored as waiting so the watchdog starts it again within a
+     * minute. Returns false once it has waited too long.
+     */
+    private async waitForCapacity(job: Job, status: number): Promise<boolean> {
+        const running = await this.ctx.storage.get<Running>('running');
+        const since = running?.waiting_since ?? Date.now();
+        if (!running || Date.now() - since >= MAX_WAIT_HOURS * 3_600_000) {
+            return false;
+        }
+
+        // A start that timed out may still come up later and hold a slot.
+        try {
+            await this.destroy();
+        } catch (error) {
+            console.error('Could not stop container', error);
+        }
+
+        await this.ctx.storage.put<Running>('running', {
+            ...running,
+            waiting: true,
+            waiting_since: since,
+        });
+        console.log(
+            `Recording ${job.recording_id} ${running.key} is waiting for a free container (${status})`,
+        );
+
+        return true;
     }
 
     override onError(error: unknown): void {
