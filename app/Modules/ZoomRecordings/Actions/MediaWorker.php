@@ -40,8 +40,12 @@ class MediaWorker
 
     public const SIGNATURE_HEADER = 'X-Media-Signature';
 
-    /** Longer than the slowest encode on a fractional-vCPU container. */
-    public const STALL_HOURS = 4;
+    /**
+     * Longer than the worker's wait for a free container (MAX_WAIT_HOURS in
+     * media-worker/src/index.ts, 2 hours) plus the slowest encode on a
+     * fractional-vCPU container (4 hours).
+     */
+    public const STALL_HOURS = 6;
 
     public static function enabled(): bool
     {

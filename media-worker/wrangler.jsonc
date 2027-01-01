@@ -10,18 +10,21 @@
     },
     // Secrets (wrangler secret put): MEDIA_WORKER_SECRET. Storage access comes
     // with each job as a temporary credential for the congregation's bucket.
+    // max_instances is set high so a backlog runs all at once. Leaving it out
+    // would cap each class at Cloudflare's default of 20. Steps past the cap
+    // wait for a free container (see waitForCapacity in src/index.ts).
     "containers": [
         {
             "class_name": "MediaSmall",
             "image": "./container/Dockerfile",
             "instance_type": "basic",
-            "max_instances": 3,
+            "max_instances": 200,
         },
         {
             "class_name": "MediaLarge",
             "image": "./container/Dockerfile",
             "instance_type": "standard-1",
-            "max_instances": 2,
+            "max_instances": 200,
         },
     ],
     "durable_objects": {
