@@ -9,9 +9,23 @@ const props = defineProps<{
     page: ListPage<unknown>;
     /** Names the links for screen readers, such as "Recordings pages". */
     label: string;
+    /** The list's element id, for a page with more above the list: a new page starts there instead of at the top. */
+    listId?: string;
 }>();
 
 let numbers = computed(() => props.page.links.slice(1, -1));
+
+let scrolling = computed(() => {
+    const id = props.listId;
+
+    return id
+        ? {
+              preserveScroll: true,
+              preserveState: true,
+              onSuccess: () => document.getElementById(id)?.scrollIntoView(),
+          }
+        : {};
+});
 </script>
 
 <template>
@@ -29,7 +43,7 @@ let numbers = computed(() => props.page.links.slice(1, -1));
                 size="sm"
                 as-child
             >
-                <Link :href="page.prev_page_url" rel="prev">
+                <Link :href="page.prev_page_url" v-bind="scrolling" rel="prev">
                     <ChevronLeft /> Previous
                 </Link>
             </Button>
@@ -46,6 +60,7 @@ let numbers = computed(() => props.page.links.slice(1, -1));
                 >
                     <Link
                         :href="link.url"
+                        v-bind="scrolling"
                         :aria-label="`Page ${link.label}`"
                         :aria-current="link.active ? 'page' : undefined"
                     >
@@ -60,7 +75,7 @@ let numbers = computed(() => props.page.links.slice(1, -1));
                 size="sm"
                 as-child
             >
-                <Link :href="page.next_page_url" rel="next">
+                <Link :href="page.next_page_url" v-bind="scrolling" rel="next">
                     Next <ChevronRight />
                 </Link>
             </Button>

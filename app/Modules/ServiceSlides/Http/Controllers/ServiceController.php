@@ -11,6 +11,9 @@ use App\Modules\ServiceSlides\Models\ServiceDeck;
 use App\Modules\ServiceSlides\Models\SlideSource;
 use App\Modules\ServiceSlides\Models\SlideTemplate;
 use App\Modules\ServiceSlides\Support\Preset;
+use App\Support\Lists\ListPage;
+use App\Support\Lists\ListSearch;
+use App\Support\Lists\ListSort;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -23,13 +26,16 @@ use ZipArchive;
 
 class ServiceController extends Controller
 {
-    public function index(Team $current_team): Response
+    public function index(Request $request, Team $current_team): Response
     {
+        $search = ListSearch::fromRequest($request);
+        $sort = ListSort::fromRequest($request, ['service_date' => 'last', 'title' => 'last'], '-service_date');
+
         return Inertia::render('service-slides/Services', [
-            'services' => Service::query()->forTeam($current_team)
-                ->with('decks:id,service_id,name,status,stale,blocked,generated_at')
-                ->orderByDesc('service_date')
-                ->get(),
+            'services' => ListPage::of($sort->apply($search->apply(Service::query()->forTeam($current_team)))
+                ->with('decks:id,service_id,name,status,stale,blocked,generated_at')),
+            'sort' => $sort->value(),
+            'search' => $search->value(),
             'templates' => SlideTemplate::query()->forTeam($current_team)->orderBy('name')->get(['id', 'name', 'default_kind']),
         ]);
     }
