@@ -3,11 +3,16 @@ import { Form, Head, router, usePage } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
 import Heading from '@/components/Heading.vue';
 import InputError from '@/components/InputError.vue';
+import ListPagination from '@/components/ListPagination.vue';
+import ListSearch from '@/components/ListSearch.vue';
+import ListSort from '@/components/ListSort.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatDate } from '@/lib/format';
+import { visitList } from '@/lib/list';
+import type { ListPage, SortOption } from '@/lib/list';
 import { library as libraryRoute } from '@/routes/service-slides';
 import { destroy as destroyAlias } from '@/routes/service-slides/aliases';
 import {
@@ -20,12 +25,18 @@ import {
     update,
 } from '@/routes/service-slides/library';
 import type { Team } from '@/types';
-import { highlight, useContentSearch } from '../contentSearch';
+import { highlight } from '../contentSearch';
 import type { SlideKinds, SlideSource } from '../types';
 
 const props = defineProps<{
-    sources: SlideSource[];
+    sources: ListPage<SlideSource>;
     kinds: SlideKinds;
+    sort: string;
+    search: string;
+    /** The only kind shown, or null for all. */
+    kind: string | null;
+    /** Whether archived items are shown too. */
+    archived: boolean;
 }>();
 
 defineOptions({
@@ -44,9 +55,6 @@ const selectClass =
     'h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30';
 
 let teamSlug = computed(() => page.props.currentTeam?.slug ?? '');
-let search = ref('');
-let kindFilter = ref('all');
-let showArchived = ref(false);
 let expandedId = ref<number | null>(null);
 let editingId = ref<number | null>(null);
 let editError = ref('');
@@ -62,63 +70,19 @@ let uploading = ref(false);
 let replaceUrl = ref('');
 let replaceUrlError = ref('');
 
-let contentKind = computed(() =>
-    kindFilter.value === 'all' ? null : kindFilter.value,
+const sortOptions: SortOption[] = [
+    { value: 'title', label: 'Title', kind: 'text' },
+    { value: 'last_used_on', label: 'Last used', kind: 'date' },
+    { value: 'created_at', label: 'Added', kind: 'date' },
+];
+
+let filtering = computed(
+    () => props.search !== '' || props.kind !== null || props.archived,
 );
-let { matches: contentMatches, searching } = useContentSearch({
-    teamSlug,
-    term: search,
-    kind: contentKind,
-    archived: showArchived,
-});
 
-const isListed = (source: SlideSource) =>
-    (showArchived.value || !source.archived) &&
-    (kindFilter.value === 'all' || source.kind === kindFilter.value);
-
-let titleMatches = computed(() => {
-    const term = search.value.trim().toLowerCase();
-
-    return props.sources.filter((source) => {
-        if (!isListed(source)) {
-            return false;
-        }
-
-        if (!term) {
-            return true;
-        }
-
-        return (
-            source.title.toLowerCase().includes(term) ||
-            (source.author ?? '').toLowerCase().includes(term) ||
-            (source.aliases ?? []).some((alias) =>
-                alias.alias.toLowerCase().includes(term),
-            )
-        );
-    });
-});
-
-/** Items found only by the words on their slides, listed after title matches. */
-let slideTextMatches = computed(() => {
-    const listed = new Set(titleMatches.value.map((source) => source.id));
-
-    return props.sources.filter(
-        (source) =>
-            !listed.has(source.id) &&
-            contentMatches.value.has(source.id) &&
-            isListed(source),
-    );
-});
-
-let filtered = computed(() => [
-    ...titleMatches.value,
-    ...slideTextMatches.value,
-]);
-
-const slideTextMatch = (source: SlideSource) =>
-    slideTextMatches.value.includes(source)
-        ? contentMatches.value.get(source.id)
-        : undefined;
+// Refining a search replaces it, so Back leaves it in one step.
+const searchFor = (term: string) =>
+    visitList({ q: term || null }, { replace: props.search !== '' });
 
 const startEdit = (source: SlideSource) => {
     editingId.value = source.id;
@@ -137,6 +101,7 @@ const saveEdit = (source: SlideSource) => {
     router.visit(update([teamSlug.value, source.id]), {
         data: editForm.value,
         preserveScroll: true,
+        preserveState: true,
         onError: (errors) => {
             editError.value = String(errors.title ?? '');
         },
@@ -156,6 +121,7 @@ const addAlias = (source: SlideSource) => {
     router.visit(aliases([teamSlug.value, source.id]), {
         data: { alias },
         preserveScroll: true,
+        preserveState: true,
         onSuccess: () => (aliasText.value = ''),
     });
 };
@@ -163,6 +129,7 @@ const addAlias = (source: SlideSource) => {
 const removeAlias = (aliasId: number) => {
     router.visit(destroyAlias([teamSlug.value, aliasId]), {
         preserveScroll: true,
+        preserveState: true,
     });
 };
 
@@ -171,7 +138,7 @@ const archiveOrRestore = (source: SlideSource) => {
         source.archived
             ? restore([teamSlug.value, source.id])
             : destroy([teamSlug.value, source.id]),
-        { preserveScroll: true },
+        { preserveScroll: true, preserveState: true },
     );
 };
 
@@ -189,6 +156,7 @@ const replaceFile = (source: SlideSource, event: Event) => {
         data: { file: chosen },
         forceFormData: true,
         preserveScroll: true,
+        preserveState: true,
         onFinish: () => {
             uploading.value = false;
             input.value = '';
@@ -208,6 +176,7 @@ const replaceFromUrl = (source: SlideSource) => {
     router.visit(file([teamSlug.value, source.id]), {
         data: { url },
         preserveScroll: true,
+        preserveState: true,
         onError: (errors) => {
             replaceUrlError.value = String(errors.url ?? '');
         },
@@ -308,46 +277,69 @@ const replaceFromUrl = (source: SlideSource) => {
             </template>
         </Form>
 
-        <div class="space-y-4">
-            <div class="flex flex-wrap items-center gap-3">
-                <Input
-                    v-model="search"
-                    type="search"
-                    placeholder="Search title, alias, or words on slides"
-                    class="max-w-xs"
-                />
-                <select v-model="kindFilter" :class="selectClass" class="w-40">
-                    <option value="all">All kinds</option>
-                    <option
-                        v-for="(label, key) in kinds"
-                        :key="key"
-                        :value="key"
-                    >
-                        {{ label }}
-                    </option>
-                </select>
-                <label class="flex items-center gap-2 text-sm">
-                    <input
-                        v-model="showArchived"
-                        type="checkbox"
-                        class="rounded"
+        <div id="library" class="scroll-mt-4 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-3">
+                    <ListSearch
+                        :model-value="search"
+                        placeholder="Search title, alias, or words on slides"
+                        class="h-8 w-72"
+                        @update:model-value="searchFor"
                     />
-                    Show archived
-                </label>
+                    <select
+                        :value="kind ?? ''"
+                        :class="[selectClass, 'h-8 !w-36']"
+                        aria-label="Kind"
+                        @change="
+                            visitList({
+                                kind:
+                                    ($event.target as HTMLSelectElement)
+                                        .value || null,
+                            })
+                        "
+                    >
+                        <option value="">All kinds</option>
+                        <option
+                            v-for="(label, key) in kinds"
+                            :key="key"
+                            :value="key"
+                        >
+                            {{ label }}
+                        </option>
+                    </select>
+                    <label class="flex items-center gap-2 text-sm">
+                        <input
+                            :checked="archived"
+                            type="checkbox"
+                            class="rounded"
+                            @change="
+                                visitList({ archived: archived ? null : '1' })
+                            "
+                        />
+                        Show archived
+                    </label>
+                </div>
+                <ListSort
+                    :model-value="sort"
+                    :options="sortOptions"
+                    @update:model-value="(value) => visitList({ sort: value })"
+                />
             </div>
 
             <p
-                v-if="filtered.length === 0"
+                v-if="sources.total === 0"
                 class="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground"
             >
                 {{
-                    searching ? 'Searching slides…' : 'No library items match.'
+                    filtering
+                        ? 'No library items match.'
+                        : 'No library items yet.'
                 }}
             </p>
 
             <div v-else class="space-y-3">
                 <div
-                    v-for="source in filtered"
+                    v-for="source in sources.data"
                     :key="source.id"
                     class="rounded-lg border"
                     :class="{ 'opacity-60': source.archived }"
@@ -390,16 +382,13 @@ const replaceFromUrl = (source: SlideSource) => {
                                     {{ formatDate(source.last_used_on) }}
                                 </template>
                             </p>
-                            <p
-                                v-if="slideTextMatch(source)?.excerpt"
-                                class="mt-1 text-sm"
-                            >
+                            <p v-if="source.slide_match" class="mt-1 text-sm">
                                 <span class="text-muted-foreground"
-                                    >Slide {{ slideTextMatch(source)?.slide }}:
+                                    >Slide {{ source.slide_match.slide }}:
                                 </span>
                                 <template
                                     v-for="(part, index) in highlight(
-                                        slideTextMatch(source)?.excerpt ?? '',
+                                        source.slide_match.excerpt,
                                         search,
                                     )"
                                     :key="index"
@@ -595,6 +584,12 @@ const replaceFromUrl = (source: SlideSource) => {
                     </div>
                 </div>
             </div>
+
+            <ListPagination
+                :page="sources"
+                label="Library pages"
+                list-id="library"
+            />
         </div>
     </div>
 </template>

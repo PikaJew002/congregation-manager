@@ -12,7 +12,6 @@ type Options = {
     teamSlug: Ref<string>;
     term: Ref<string>;
     kind: Ref<string | null>;
-    archived?: Ref<boolean>;
 };
 
 const MIN_LENGTH = 3;
@@ -22,7 +21,7 @@ const DELAY_MS = 250;
  * Library items whose slide text matches the search term, fetched from the server once typing pauses. Titles are
  * still filtered in the browser; these are the extra matches found in the words on the slides.
  */
-export function useContentSearch({ teamSlug, term, kind, archived }: Options) {
+export function useContentSearch({ teamSlug, term, kind }: Options) {
     const matches = ref(new Map<number, ContentMatch>());
     const searching = ref(false);
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -39,7 +38,6 @@ export function useContentSearch({ teamSlug, term, kind, archived }: Options) {
                     query: {
                         q: query,
                         kind: kind.value ?? undefined,
-                        archived: archived?.value ? 1 : undefined,
                     },
                 }),
                 {
@@ -66,7 +64,7 @@ export function useContentSearch({ teamSlug, term, kind, archived }: Options) {
     };
 
     watch(
-        [term, kind, () => archived?.value],
+        [term, kind],
         () => {
             clearTimeout(timer);
             const query = term.value.trim();
