@@ -17,6 +17,9 @@ use App\Modules\Email\Models\EmailList;
 use App\Modules\Email\Models\EmailRecipient;
 use App\Modules\Email\Models\EmailRun;
 use App\Modules\Email\Models\EmailSetting;
+use App\Support\Lists\ListPage;
+use App\Support\Lists\ListSearch;
+use App\Support\Lists\ListSort;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -40,24 +43,42 @@ class EmailController extends Controller
     /** How send_at travels to and from the form, in the congregation's time zone. */
     private const LOCAL_FORMAT = 'Y-m-d\TH:i';
 
+    /** What the Emails page can be narrowed to: a way of sending, or drafts. */
+    private const VIEWS = [Email::RECURRING, Email::ONCE, 'draft'];
+
     private const DEFAULT_BODY = "Hello {{name}},\n\n\n\n---\n\n[Unsubscribe]({{unsubscribe_url}})";
 
-    public function index(Team $current_team): Response
+    public function index(Request $request, Team $current_team): Response
     {
-        $lastSent = EmailRun::query()->forTeam($current_team)
-            ->whereNotNull('email_id')
-            ->groupBy('email_id')
-            ->selectRaw('email_id, MAX(scheduled_for) as last_sent_at')
-            ->pluck('last_sent_at', 'email_id');
+        $search = ListSearch::fromRequest($request);
+        $sort = ListSort::fromRequest($request, ['name' => 'last', 'last_sent_at' => 'last'], 'name');
+        $view = in_array($request->query('view'), self::VIEWS, true) ? $request->query('view') : null;
 
-        $emails = Email::query()->forTeam($current_team)->orderBy('name')->get()
-            ->map(fn (Email $email) => [
-                ...$this->present($email, $current_team),
-                'last_sent_at' => isset($lastSent[$email->id]) ? CarbonImmutable::parse($lastSent[$email->id], 'UTC')->toIso8601String() : null,
-            ]);
+        $emails = Email::query()->forTeam($current_team)
+            ->select('emails.*')
+            ->selectSub(EmailRun::query()->whereColumn('email_id', 'emails.id')->selectRaw('max(scheduled_for)'), 'last_sent_at')
+            ->matching($search->value())
+            ->when($view, fn ($query) => $view === 'draft' ? $query->where('status', 'draft') : $query->where('send_mode', $view));
+
+        // As if last_sent_at were the table's own, so the list can sort by it. Drafts come first in any order.
+        $page = ListPage::of($sort->apply(
+            Email::query()->fromSub($emails, 'emails')->orderByRaw("case when emails.status = 'draft' then 0 else 1 end"),
+            then: 'name',
+        ));
 
         return Inertia::render('email/Emails', [
-            'emails' => $emails,
+            'emails' => $page->through(function (Email $email) use ($current_team) {
+                $lastSent = $email->getAttribute('last_sent_at');
+
+                return [
+                    ...$this->present($email, $current_team),
+                    'last_sent_at' => $lastSent ? CarbonImmutable::parse($lastSent, 'UTC')->toIso8601String() : null,
+                ];
+            }),
+            'sort' => $sort->value(),
+            'search' => $search->value(),
+            'view' => $view,
+            'hasEmails' => $page->total() > 0 || Email::query()->forTeam($current_team)->exists(),
             'sendingProblem' => EmailSending::problem($current_team),
         ]);
     }

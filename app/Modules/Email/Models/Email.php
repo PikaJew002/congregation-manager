@@ -5,6 +5,8 @@ namespace App\Modules\Email\Models;
 use App\Models\Concerns\BelongsToTeam;
 use App\Models\Team;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -77,6 +79,24 @@ class Email extends Model
             'send_days' => 'array',
             'send_at' => 'immutable_datetime',
         ];
+    }
+
+    /**
+     * Emails with every word typed somewhere in their name or subject.
+     *
+     * @param  Builder<Email>  $query
+     */
+    #[Scope]
+    protected function matching(Builder $query, string $typed): void
+    {
+        foreach (preg_split('/\s+/', trim($typed), -1, PREG_SPLIT_NO_EMPTY) ?: [] as $word) {
+            // "!" escapes LIKE wildcards in both MySQL and SQLite.
+            $like = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $word).'%';
+
+            $query->where(fn (Builder $query) => $query
+                ->whereRaw("emails.name like ? escape '!'", [$like])
+                ->orWhereRaw("emails.subject like ? escape '!'", [$like]));
+        }
     }
 
     /**
