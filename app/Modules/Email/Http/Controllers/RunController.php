@@ -7,6 +7,7 @@ use App\Mail\EmailSending;
 use App\Models\Team;
 use App\Modules\Email\Actions\PaceDeliveries;
 use App\Modules\Email\Actions\RunState;
+use App\Modules\Email\Models\EmailDelivery;
 use App\Modules\Email\Models\EmailRun;
 use App\Support\Lists\ListPage;
 use App\Support\Lists\ListSearch;
@@ -39,13 +40,30 @@ class RunController extends Controller
         ]);
     }
 
-    public function show(Team $current_team, EmailRun $run): Response
+    public function show(Request $request, Team $current_team, EmailRun $run): Response
     {
         abort_unless($run->team_id === $current_team->id, 404);
 
+        $search = ListSearch::fromRequest($request);
+        $sort = ListSort::fromRequest($request, ['scheduled_at' => 'last', 'sent_at' => 'last'], 'scheduled_at');
+        $status = in_array($request->query('status'), EmailDelivery::STATUSES, true) ? $request->query('status') : null;
+        $deliveries = fn () => EmailDelivery::query()->where('email_run_id', $run->id);
+        $counts = $deliveries()->groupBy('status')->selectRaw('status, count(*) as total')->pluck('total', 'status');
+
         return Inertia::render('email/Run', [
             'run' => $run->load('email:id,name'),
-            'deliveries' => $run->deliveries()->with('recipient')->orderBy('scheduled_at')->get(),
+            'deliveries' => ListPage::of($sort->apply(
+                $deliveries()
+                    ->with('recipient:id,email,name,status')
+                    ->when($status, fn ($query) => $query->where('status', $status))
+                    ->when($search->value() !== '', fn ($query) => $query->whereHas('recipient', fn ($recipient) => $search->apply($recipient))),
+            )),
+            'sort' => $sort->value(),
+            'search' => $search->value(),
+            'status' => $status,
+            // Of the whole run, whatever the list is showing.
+            'counts' => collect(EmailDelivery::STATUSES)->mapWithKeys(fn (string $status) => [$status => (int) ($counts[$status] ?? 0)]),
+            'retryable' => $deliveries()->retryable()->count(),
         ]);
     }
 

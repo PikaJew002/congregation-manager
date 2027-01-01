@@ -3,7 +3,9 @@
 namespace App\Modules\Email\Models;
 
 use App\Models\Concerns\BelongsToTeam;
+use App\Models\Concerns\HasSearchText;
 use App\Models\Team;
+use App\Support\Lists\ListSearch;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -24,7 +26,7 @@ use Illuminate\Support\Str;
  */
 class EmailRecipient extends Model
 {
-    use BelongsToTeam;
+    use BelongsToTeam, HasSearchText;
 
     protected $fillable = [
         'team_id',
@@ -49,6 +51,17 @@ class EmailRecipient extends Model
         static::creating(function (EmailRecipient $recipient) {
             $recipient->unsubscribe_token ??= Str::random(64);
         });
+    }
+
+    protected function searchedColumns(): array
+    {
+        return ['email', 'name'];
+    }
+
+    /** Who a contact is, for lists of contacts and of emails sent to them. */
+    public function searchableText(): string
+    {
+        return ListSearch::text([$this->name, $this->email]);
     }
 
     /**
