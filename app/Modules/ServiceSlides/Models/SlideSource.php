@@ -4,6 +4,8 @@ namespace App\Modules\ServiceSlides\Models;
 
 use App\Models\Concerns\BelongsToTeam;
 use App\Models\Team;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
@@ -50,6 +52,24 @@ class SlideSource extends Model
             'slide_text' => 'array',
             'file_updated_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Items with every word typed somewhere in their title or an alias.
+     *
+     * @param  Builder<SlideSource>  $query
+     */
+    #[Scope]
+    protected function titled(Builder $query, string $typed): void
+    {
+        foreach (preg_split('/\s+/', trim($typed), -1, PREG_SPLIT_NO_EMPTY) ?: [] as $word) {
+            // "!" escapes LIKE wildcards in both MySQL and SQLite.
+            $like = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $word).'%';
+
+            $query->where(fn (Builder $query) => $query
+                ->whereRaw("slide_sources.title like ? escape '!'", [$like])
+                ->orWhereHas('aliases', fn (Builder $alias) => $alias->whereRaw("slide_source_aliases.alias like ? escape '!'", [$like])));
+        }
     }
 
     /**

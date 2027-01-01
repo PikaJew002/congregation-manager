@@ -39,20 +39,22 @@ final readonly class ListSort
     }
 
     /**
-     * Ties are broken by id, so no row is repeated or skipped between pages.
+     * Ties go by another column from its start, when one is given, and then by
+     * id, so no row is repeated or skipped between pages.
      *
      * @template TModel of Model
      *
      * @param  Builder<TModel>  $query
      * @return Builder<TModel>
      */
-    public function apply(Builder $query): Builder
+    public function apply(Builder $query, ?string $then = null): Builder
     {
         $direction = $this->descending ? 'desc' : 'asc';
 
         return $query
             ->orderByRaw("case when {$this->field} is null then 0 else 1 end ".($this->emptyFirst ? 'asc' : 'desc'))
             ->orderBy($query->qualifyColumn($this->field), $direction)
+            ->when($then !== null && $then !== $this->field, fn (Builder $query) => $query->orderBy($query->qualifyColumn((string) $then)))
             ->orderBy($query->qualifyColumn($query->getModel()->getKeyName()), $direction);
     }
 
