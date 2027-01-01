@@ -4,7 +4,6 @@ namespace App\Modules\ZoomRecordings;
 
 use App\Http\Middleware\EnsureTeamMembership;
 use App\Models\Team;
-use App\Modules\ZoomRecordings\Actions\IndexRecordingSearch;
 use App\Modules\ZoomRecordings\Console\CheckStorageCommand;
 use App\Modules\ZoomRecordings\Console\CleanupPlatformStorageCommand;
 use App\Modules\ZoomRecordings\Console\LookUpHebcalCommand;
@@ -12,6 +11,7 @@ use App\Modules\ZoomRecordings\Console\MoveToCongregationStorageCommand;
 use App\Modules\ZoomRecordings\Http\Controllers\MediaWorkerCallbackController;
 use App\Modules\ZoomRecordings\Http\Controllers\RecordingPreviewController;
 use App\Modules\ZoomRecordings\Http\Controllers\ZoomWebhookController;
+use App\Modules\ZoomRecordings\Models\ZoomRecording;
 use App\Support\Modules\ModuleRegistry;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
@@ -36,9 +36,10 @@ class ZoomRecordingsServiceProvider extends ServiceProvider
             ]);
         }
 
+        // A service can be on another date in the new time zone.
         Team::updated(function (Team $team) {
             if ($team->wasChanged('timezone')) {
-                app(IndexRecordingSearch::class)->handle($team);
+                ZoomRecording::indexSearch(ZoomRecording::query()->forTeam($team));
             }
         });
 

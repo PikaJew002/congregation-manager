@@ -3,7 +3,10 @@
 namespace App\Modules\Email\Models;
 
 use App\Models\Concerns\BelongsToTeam;
+use App\Models\Concerns\HasSearchText;
 use App\Models\Team;
+use App\Support\Lists\ListSearch;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -32,7 +35,7 @@ use Illuminate\Support\Carbon;
  */
 class EmailRun extends Model
 {
-    use BelongsToTeam;
+    use BelongsToTeam, HasSearchText;
 
     protected $fillable = [
         'team_id',
@@ -81,6 +84,20 @@ class EmailRun extends Model
     public function deliveries(): HasMany
     {
         return $this->hasMany(EmailDelivery::class);
+    }
+
+    protected function searchedColumns(): array
+    {
+        return ['team_id', 'email_id', 'subject', 'scheduled_for'];
+    }
+
+    /** What the Sent page searches: the email, subject and send date shown there. */
+    public function searchableText(): string
+    {
+        return ListSearch::text(
+            [$this->email->name ?? 'Deleted email', $this->subject],
+            CarbonImmutable::parse($this->scheduled_for)->setTimezone($this->team->localTimezone()),
+        );
     }
 
     /**

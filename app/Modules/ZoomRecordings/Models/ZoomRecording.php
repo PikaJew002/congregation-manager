@@ -3,6 +3,7 @@
 namespace App\Modules\ZoomRecordings\Models;
 
 use App\Models\Concerns\BelongsToTeam;
+use App\Models\Concerns\HasSearchText;
 use App\Storage\CongregationStorage;
 use App\Support\HebrewCalendar;
 use App\Support\Lists\ListSearch;
@@ -22,7 +23,6 @@ use Illuminate\Support\Str;
  * @property string|null $service
  * @property string|null $speaker
  * @property string|null $torah_portion
- * @property string|null $search_text
  * @property array<string, mixed>|null $hebcal
  * @property Carbon|null $recorded_at
  * @property int|null $duration_minutes
@@ -46,7 +46,7 @@ use Illuminate\Support\Str;
  */
 class ZoomRecording extends Model
 {
-    use BelongsToTeam;
+    use BelongsToTeam, HasSearchText;
 
     protected $fillable = [
         'team_id',
@@ -82,19 +82,11 @@ class ZoomRecording extends Model
         'hebcal',
         'upload',
         'public_token',
-        'search_text',
     ];
 
-    /** What searchableText() is made of. */
-    private const SEARCHED = ['team_id', 'title', 'service', 'speaker', 'torah_portion', 'recorded_at'];
-
-    protected static function booted(): void
+    protected function searchedColumns(): array
     {
-        static::saving(function (ZoomRecording $recording) {
-            if ($recording->search_text === null || $recording->isDirty(self::SEARCHED)) {
-                $recording->search_text = $recording->searchableText();
-            }
-        });
+        return ['team_id', 'title', 'service', 'speaker', 'torah_portion', 'recorded_at'];
     }
 
     protected function casts(): array

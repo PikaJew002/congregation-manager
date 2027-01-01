@@ -4,12 +4,14 @@ namespace App\Modules\Email;
 
 use App\Http\Middleware\EnsureTeamMembership;
 use App\Mail\MailChannels\DeliveryEvent;
+use App\Models\Team;
 use App\Modules\Email\Console\CheckEmailSending;
 use App\Modules\Email\Console\DispatchDueEmails;
 use App\Modules\Email\Console\SendDueEmails;
 use App\Modules\Email\Http\Controllers\UnsubscribeController;
 use App\Modules\Email\Jobs\SendEmailJob;
 use App\Modules\Email\Listeners\RecordDeliveryEvent;
+use App\Modules\Email\Models\EmailRun;
 use App\Support\Modules\ModuleRegistry;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Support\Facades\Event;
@@ -30,6 +32,13 @@ class EmailServiceProvider extends ServiceProvider
         $this->commands([CheckEmailSending::class, DispatchDueEmails::class, SendDueEmails::class]);
 
         Event::listen(DeliveryEvent::class, RecordDeliveryEvent::class);
+
+        // A send can be on another date in the new time zone.
+        Team::updated(function (Team $team) {
+            if ($team->wasChanged('timezone')) {
+                EmailRun::indexSearch(EmailRun::query()->forTeam($team)->with('email'));
+            }
+        });
 
         RateLimiter::for(SendEmailJob::RATE_LIMITER, fn (SendEmailJob $job) => Limit::perMinute(SendEmailJob::MAX_PER_MINUTE)->by('team-'.$job->teamId));
 

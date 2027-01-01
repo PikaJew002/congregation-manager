@@ -54,6 +54,22 @@ class Email extends Model
         'send_at',
     ];
 
+    /** The Sent page finds runs by their email's name as it is now. */
+    protected static function booted(): void
+    {
+        static::updated(function (Email $email) {
+            if ($email->wasChanged('name')) {
+                EmailRun::indexSearch(EmailRun::query()->where('email_id', $email->id)->with('email'));
+            }
+        });
+
+        // Before the delete, while the runs still say which email they are of.
+        static::deleting(function (Email $email) {
+            EmailRun::withoutTimestamps(fn () => EmailRun::query()->where('email_id', $email->id)->with('team')
+                ->eachById(fn (EmailRun $run) => $run->update(['email_id' => null])));
+        });
+    }
+
     protected function casts(): array
     {
         return [

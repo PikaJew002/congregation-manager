@@ -5,7 +5,6 @@ namespace Tests\Feature\ZoomRecordings;
 use App\Enums\TeamRole;
 use App\Models\Team;
 use App\Models\User;
-use App\Modules\ZoomRecordings\Actions\IndexRecordingSearch;
 use App\Modules\ZoomRecordings\Jobs\TranscodeAndUpload;
 use App\Modules\ZoomRecordings\Jobs\UpdateManifest;
 use App\Modules\ZoomRecordings\Models\ZoomRecording;
@@ -218,7 +217,7 @@ class ZoomRecordingPagesTest extends TestCase
         $this->dated($deleted, 'of a deleted congregation', recorded: '2026-11-07', published: null);
         $deleted->delete();
 
-        app(IndexRecordingSearch::class)->handle();
+        ZoomRecording::indexSearch(ZoomRecording::query());
 
         $this->assertListed($owner, $team, ['q' => 'older november'], [$recording], '-recorded_at');
     }

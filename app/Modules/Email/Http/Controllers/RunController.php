@@ -8,8 +8,12 @@ use App\Models\Team;
 use App\Modules\Email\Actions\PaceDeliveries;
 use App\Modules\Email\Actions\RunState;
 use App\Modules\Email\Models\EmailRun;
+use App\Support\Lists\ListPage;
+use App\Support\Lists\ListSearch;
+use App\Support\Lists\ListSort;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -19,14 +23,19 @@ use Inertia\Response;
  */
 class RunController extends Controller
 {
-    public function index(Team $current_team): Response
+    public function index(Request $request, Team $current_team): Response
     {
+        $search = ListSearch::fromRequest($request);
+        $sort = ListSort::fromRequest($request, ['scheduled_for' => 'last', 'subject' => 'last'], '-scheduled_for');
+
         return Inertia::render('email/Runs', [
-            'runs' => EmailRun::query()->forTeam($current_team)->withCount([
+            'runs' => ListPage::of($sort->apply($search->apply(EmailRun::query()->forTeam($current_team)))->withCount([
                 'deliveries',
                 'deliveries as sent_count' => fn ($query) => $query->where('status', 'sent'),
                 'deliveries as failed_count' => fn ($query) => $query->where('status', 'failed'),
-            ])->with('email:id,name')->latest('scheduled_for')->limit(50)->get(),
+            ])->with('email:id,name')),
+            'sort' => $sort->value(),
+            'search' => $search->value(),
         ]);
     }
 
