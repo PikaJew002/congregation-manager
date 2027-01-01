@@ -18,6 +18,7 @@ import {
     parts as partsRoute,
     store as storeRoute,
 } from '@/routes/zoom-recordings/uploads';
+import { recordingListProps } from '../types';
 import {
     appRequest,
     formatBytes,
@@ -158,7 +159,7 @@ const upload = async () => {
 
         phase.value = 'done';
         recordingId = null;
-        router.reload({ only: ['recordings'] });
+        router.reload({ only: recordingListProps });
     } catch (caught) {
         if (caught instanceof DOMException && caught.name === 'AbortError') {
             return;
@@ -193,7 +194,7 @@ const cancel = async () => {
         }
     }
 
-    router.reload({ only: ['recordings'] });
+    router.reload({ only: recordingListProps });
     reset();
     emit('update:open', false);
 };

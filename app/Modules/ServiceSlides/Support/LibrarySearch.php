@@ -4,6 +4,7 @@ namespace App\Modules\ServiceSlides\Support;
 
 use App\Models\Team;
 use App\Modules\ServiceSlides\Models\SlideSource;
+use App\Support\SearchText;
 
 /**
  * Finds library items by title, alias, or the words on their slides. Title matches rank first, then aliases, then

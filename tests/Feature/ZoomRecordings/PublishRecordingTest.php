@@ -223,9 +223,9 @@ class PublishRecordingTest extends TestCase
         $this->actingAs($this->owner)
             ->get(route('zoom-recordings.index', $this->team->slug))
             ->assertInertia(fn (Assert $page) => $page
-                ->where('recordings.0.preview_url', $recording->previewUrl())
-                ->missing('recordings.0.public_token')
-                ->missing('recordings.0.team'));
+                ->where('recordings.data.0.preview_url', $recording->previewUrl())
+                ->missing('recordings.data.0.public_token')
+                ->missing('recordings.data.0.team'));
     }
 
     public function test_deleting_an_unpublished_recording_removes_its_random_folder(): void

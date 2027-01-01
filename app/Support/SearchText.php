@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Modules\ServiceSlides\Support;
+namespace App\Support;
 
 use Normalizer;
 

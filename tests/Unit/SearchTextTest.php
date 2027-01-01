@@ -2,7 +2,7 @@
 
 namespace Tests\Unit;
 
-use App\Modules\ServiceSlides\Support\SearchText;
+use App\Support\SearchText;
 use PHPUnit\Framework\TestCase;
 
 class SearchTextTest extends TestCase

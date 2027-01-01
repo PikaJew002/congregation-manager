@@ -5,6 +5,7 @@ namespace App\Modules\ZoomRecordings\Models;
 use App\Models\Concerns\BelongsToTeam;
 use App\Storage\CongregationStorage;
 use App\Support\HebrewCalendar;
+use App\Support\Lists\ListSearch;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
@@ -21,6 +22,7 @@ use Illuminate\Support\Str;
  * @property string|null $service
  * @property string|null $speaker
  * @property string|null $torah_portion
+ * @property string|null $search_text
  * @property array<string, mixed>|null $hebcal
  * @property Carbon|null $recorded_at
  * @property int|null $duration_minutes
@@ -80,7 +82,20 @@ class ZoomRecording extends Model
         'hebcal',
         'upload',
         'public_token',
+        'search_text',
     ];
+
+    /** What searchableText() is made of. */
+    private const SEARCHED = ['team_id', 'title', 'service', 'speaker', 'torah_portion', 'recorded_at'];
+
+    protected static function booted(): void
+    {
+        static::saving(function (ZoomRecording $recording) {
+            if ($recording->search_text === null || $recording->isDirty(self::SEARCHED)) {
+                $recording->search_text = $recording->searchableText();
+            }
+        });
+    }
 
     protected function casts(): array
     {
@@ -197,6 +212,12 @@ class ZoomRecording extends Model
         $date = $this->localDate();
 
         return $this->serviceLabel().($date ? ' - '.$date->format('M j, Y') : '');
+    }
+
+    /** What the Recordings page searches, with the service date as it is shown there. */
+    public function searchableText(): string
+    {
+        return ListSearch::text([$this->title, $this->serviceLabel(), $this->speaker, $this->torah_portion], $this->localDate());
     }
 
     public function directory(): string

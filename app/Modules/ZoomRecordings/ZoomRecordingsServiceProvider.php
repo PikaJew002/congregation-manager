@@ -3,6 +3,8 @@
 namespace App\Modules\ZoomRecordings;
 
 use App\Http\Middleware\EnsureTeamMembership;
+use App\Models\Team;
+use App\Modules\ZoomRecordings\Actions\IndexRecordingSearch;
 use App\Modules\ZoomRecordings\Console\CheckStorageCommand;
 use App\Modules\ZoomRecordings\Console\CleanupPlatformStorageCommand;
 use App\Modules\ZoomRecordings\Console\LookUpHebcalCommand;
@@ -33,6 +35,12 @@ class ZoomRecordingsServiceProvider extends ServiceProvider
                 CleanupPlatformStorageCommand::class,
             ]);
         }
+
+        Team::updated(function (Team $team) {
+            if ($team->wasChanged('timezone')) {
+                app(IndexRecordingSearch::class)->handle($team);
+            }
+        });
 
         Route::middleware(['web', 'auth', 'verified', EnsureTeamMembership::class, 'module:zoom-recordings'])
             ->prefix('{current_team}/recordings')
