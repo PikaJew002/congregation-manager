@@ -26,6 +26,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class EmailDelivery extends Model
 {
+    public const STATUSES = ['pending', 'sent', 'bounced', 'failed', 'cancelled'];
+
     protected $fillable = [
         'email_run_id',
         'email_recipient_id',

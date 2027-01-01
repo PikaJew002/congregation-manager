@@ -62,3 +62,6 @@ export type ZoomRecordingSettings = {
     has_webhook_secret: boolean;
     webhook_url: string;
 };
+
+/** The page props that change as recordings are added and processed. */
+export const recordingListProps = ['recordings', 'counts', 'anyProcessing'];

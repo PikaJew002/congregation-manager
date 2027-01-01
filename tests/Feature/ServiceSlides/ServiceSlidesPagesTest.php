@@ -55,7 +55,7 @@ class ServiceSlidesPagesTest extends TestCase
         // A plain date, not UTC midnight: browsers west of UTC would show the day before.
         $this->actingAs($owner)
             ->get(route('service-slides.services', $team->slug))
-            ->assertInertia(fn (Assert $page) => $page->where('services.0.service_date', '2026-11-01'));
+            ->assertInertia(fn (Assert $page) => $page->where('services.data.0.service_date', '2026-11-01'));
         $this->actingAs($owner)
             ->get(route('service-slides.services.show', [$team->slug, $result['service']]))
             ->assertInertia(fn (Assert $page) => $page->where('service.service_date', '2026-11-01'));

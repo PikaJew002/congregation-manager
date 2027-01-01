@@ -6,6 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\Team;
 use App\Modules\Email\Models\EmailList;
 use App\Modules\Email\Models\EmailRecipient;
+use App\Support\Lists\ListPage;
+use App\Support\Lists\ListSearch;
+use App\Support\Lists\ListSort;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -21,25 +24,56 @@ use Inertia\Response;
  */
 class RecipientController extends Controller
 {
-    public function index(Team $current_team): Response
+    public function index(Request $request, Team $current_team): Response
     {
+        $search = ListSearch::fromRequest($request);
+        $sort = ListSort::fromRequest($request, ['email' => 'last', 'name' => 'last', 'created_at' => 'last'], 'email');
+        $list = $this->listFilter($request, $current_team);
+
         return Inertia::render('email/Recipients', [
-            'recipients' => EmailRecipient::query()->forTeam($current_team)
-                ->with(['lists' => fn ($query) => $query->select('email_lists.id')])
-                ->orderBy('email')
-                ->get()
-                ->map(fn (EmailRecipient $recipient) => [
-                    ...$recipient->only(['id', 'email', 'name', 'status', 'status_reason', 'unsubscribed_at', 'created_at']),
-                    'lists' => $recipient->lists->map(fn (EmailList $list) => [
-                        'id' => $list->id,
-                        'left_at' => $list->getRelation('pivot')->getAttribute('unsubscribed_at'),
-                    ])->values(),
-                ]),
+            'recipients' => ListPage::of($sort->apply(
+                EmailRecipient::query()->forTeam($current_team)
+                    ->matching($search)
+                    ->when($list === 'none', fn ($query) => $query->whereDoesntHave('lists'))
+                    ->when(is_int($list), fn ($query) => $query->whereHas('lists', fn ($query) => $query->whereKey($list)))
+                    ->with(['lists' => fn ($query) => $query->select('email_lists.id')]),
+            ))->through(fn (EmailRecipient $recipient) => [
+                ...$recipient->only(['id', 'email', 'name', 'status', 'status_reason', 'unsubscribed_at', 'created_at']),
+                'lists' => $recipient->lists->map(fn (EmailList $list) => [
+                    'id' => $list->id,
+                    'left_at' => $list->getRelation('pivot')->getAttribute('unsubscribed_at'),
+                ])->values(),
+            ]),
+            'sort' => $sort->value(),
+            'search' => $search->value(),
+            'list' => $list,
+            // Of all contacts, whatever the list is showing.
+            'counts' => [
+                'total' => EmailRecipient::query()->forTeam($current_team)->count(),
+                'subscribed' => EmailRecipient::query()->forTeam($current_team)->where('status', 'subscribed')->count(),
+            ],
             'lists' => EmailList::query()->forTeam($current_team)
                 ->withCount(['members', 'emails'])
                 ->orderBy('name')
                 ->get(['id', 'name', 'description']),
         ]);
+    }
+
+    /**
+     * One of the congregation's lists, "none" for contacts on no list, or null
+     * for everyone, such as after the list was deleted.
+     */
+    private function listFilter(Request $request, Team $team): int|string|null
+    {
+        $list = $request->query('list');
+
+        if ($list === 'none') {
+            return 'none';
+        }
+
+        return is_string($list) && ctype_digit($list)
+            ? EmailList::query()->forTeam($team)->whereKey($list)->first()?->id
+            : null;
     }
 
     public function store(Request $request, Team $current_team): RedirectResponse

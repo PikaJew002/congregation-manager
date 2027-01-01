@@ -13,6 +13,9 @@ use App\Modules\ServiceSlides\Support\ResolvesPresentationUpload;
 use App\Modules\ServiceSlides\Support\SlideFileLinks;
 use App\Modules\ServiceSlides\Support\SlideFormats;
 use App\Modules\ServiceSlides\Support\SlideLinkDownloader;
+use App\Support\Lists\ListPage;
+use App\Support\Lists\ListSearch;
+use App\Support\Lists\ListSort;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -28,23 +31,51 @@ class LibraryController extends Controller
 {
     use ResolvesPresentationUpload;
 
-    public function index(Team $current_team): Response
+    public function index(Request $request, Team $current_team, LibrarySearch $library): Response
     {
+        $search = ListSearch::fromRequest($request);
+        $sort = ListSort::fromRequest($request, ['title' => 'last', 'last_used_on' => 'last', 'created_at' => 'last'], 'title');
+        $kinds = config('modules.slide_kinds');
+        $kind = is_string($request->query('kind')) && isset($kinds[$request->query('kind')]) ? $request->query('kind') : null;
+        $archived = $request->boolean('archived');
+
         $lastUsed = ServiceDeckEntry::query()
             ->join('service_decks', 'service_decks.id', '=', 'service_deck_entries.service_deck_id')
             ->join('services', 'services.id', '=', 'service_decks.service_id')
             ->whereColumn('service_deck_entries.slide_source_id', 'slide_sources.id')
             ->selectRaw('max(services.service_date)');
 
-        return Inertia::render('service-slides/Library', [
-            'sources' => SlideSource::query()->forTeam($current_team)
-                ->select('slide_sources.*')
-                ->selectSub($lastUsed, 'last_used_on')
-                ->selectRaw('slide_sources.original_path <> slide_sources.file_path as has_original_file')
+        // Without slide_text and search_text, which are long.
+        $items = SlideSource::query()->forTeam($current_team)
+            ->select(array_map(fn (string $column) => 'slide_sources.'.$column, [
+                'id', 'title', 'kind', 'original_format', 'author', 'ccli', 'notes', 'slide_count', 'slide_lines', 'archived', 'created_at',
+            ]))
+            ->selectSub($lastUsed, 'last_used_on')
+            ->selectRaw('slide_sources.original_path <> slide_sources.file_path as has_original_file')
+            ->unless($archived, fn ($query) => $query->where('slide_sources.archived', false))
+            ->when($kind, fn ($query) => $query->where('slide_sources.kind', $kind));
+
+        // As if last_used_on were the table's own, so the list can sort by it. Items found only by their slides come
+        // after the others, whatever the order.
+        $sources = ListPage::of($sort->apply(
+            SlideSource::query()->fromSub($library->filter($items, $search->value()), 'slide_sources')
                 ->with('aliases:id,slide_source_id,alias')
-                ->orderBy('title')
-                ->get(),
-            'kinds' => config('modules.slide_kinds'),
+                ->orderBy('found_by_slides'),
+            then: 'title',
+        ));
+        $bySlides = $sources->getCollection()->filter(fn (SlideSource $source) => (bool) $source->getAttribute('found_by_slides'));
+        $matches = $library->slideMatches(array_values($bySlides->modelKeys()), $search->value());
+
+        return Inertia::render('service-slides/Library', [
+            'sources' => $sources->through(fn (SlideSource $source) => [
+                ...$source->makeHidden(['found_by_slides', 'created_at'])->toArray(),
+                'slide_match' => $matches[$source->id] ?? null,
+            ]),
+            'kinds' => $kinds,
+            'sort' => $sort->value(),
+            'search' => $search->value(),
+            'kind' => $kind,
+            'archived' => $archived,
         ]);
     }
 

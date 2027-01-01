@@ -23,6 +23,8 @@ export type SlideSource = {
     last_used_on?: string | null;
     /** Whether the original upload differs from the formatted file decks use (songs only). */
     has_original_file?: boolean | number;
+    /** Where the search was found, for an item found only by the words on its slides. */
+    slide_match?: { slide: number; excerpt: string } | null;
     aliases?: SlideAlias[];
 };
 

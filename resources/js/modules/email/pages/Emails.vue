@@ -1,18 +1,31 @@
 <script setup lang="ts">
 import { Head, Link, usePage } from '@inertiajs/vue3';
 import { Plus } from '@lucide/vue';
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import Heading from '@/components/Heading.vue';
+import ListPagination from '@/components/ListPagination.vue';
+import ListSearch from '@/components/ListSearch.vue';
+import ListSort from '@/components/ListSort.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { visitList } from '@/lib/list';
+import type { ListPage, SortOption } from '@/lib/list';
 import { create, edit, index as indexRoute } from '@/routes/email';
 import { edit as editTeam } from '@/routes/teams';
 import type { Team } from '@/types';
 import { describeSchedule, formatDateTime } from '../format';
 import type { Email } from '../types';
 
+type EmailView = 'recurring' | 'once' | 'draft';
+
 const props = defineProps<{
-    emails: Email[];
+    emails: ListPage<Email>;
+    sort: string;
+    search: string;
+    /** What the list is narrowed to, or null for every email. */
+    view: EmailView | null;
+    /** Whether there are any emails, whatever the list is showing. */
+    hasEmails: boolean;
     sendingProblem: string | null;
 }>();
 
@@ -31,31 +44,21 @@ const page = usePage();
 
 let teamSlug = computed(() => page.props.currentTeam?.slug ?? '');
 
-type Filter = 'all' | 'recurring' | 'once' | 'draft';
-
-const filters: { value: Filter; label: string }[] = [
-    { value: 'all', label: 'All' },
+const views: { value: EmailView | null; label: string }[] = [
+    { value: null, label: 'All' },
     { value: 'recurring', label: 'Recurring' },
     { value: 'once', label: 'One-time' },
     { value: 'draft', label: 'Drafts' },
 ];
 
-let filter = ref<Filter>('all');
+const sortOptions: SortOption[] = [
+    { value: 'name', label: 'Name', kind: 'text' },
+    { value: 'last_sent_at', label: 'Last sent', kind: 'date' },
+];
 
-let shown = computed(() =>
-    props.emails.filter((email) => {
-        switch (filter.value) {
-            case 'recurring':
-                return email.send_mode === 'recurring';
-            case 'once':
-                return email.send_mode === 'once';
-            case 'draft':
-                return email.status === 'draft';
-            default:
-                return true;
-        }
-    }),
-);
+// Refining a search replaces it, so Back leaves it in one step.
+const searchFor = (term: string) =>
+    visitList({ q: term || null }, { replace: props.search !== '' });
 
 const statusLabel = (email: Email) => {
     if (email.status === 'sent') {
@@ -120,27 +123,51 @@ const statusVariant = (email: Email) =>
             </p>
         </div>
 
-        <div class="flex flex-wrap gap-2" role="tablist">
+        <div
+            v-if="hasEmails"
+            class="flex flex-wrap gap-2"
+            role="group"
+            aria-label="Which emails to show"
+        >
             <Button
-                v-for="item in filters"
-                :key="item.value"
+                v-for="item in views"
+                :key="item.label"
                 type="button"
                 size="sm"
-                role="tab"
-                :aria-selected="filter === item.value"
-                :variant="filter === item.value ? 'secondary' : 'ghost'"
-                @click="filter = item.value"
+                :aria-pressed="view === item.value"
+                :variant="view === item.value ? 'secondary' : 'ghost'"
+                @click="visitList({ view: item.value })"
             >
                 {{ item.label }}
             </Button>
         </div>
 
+        <div
+            v-if="hasEmails"
+            class="flex flex-wrap items-center justify-between gap-3"
+        >
+            <ListSearch
+                :model-value="search"
+                placeholder="Search name or subject"
+                class="h-8 w-64"
+                @update:model-value="searchFor"
+            />
+            <ListSort
+                :model-value="sort"
+                :options="sortOptions"
+                @update:model-value="(value) => visitList({ sort: value })"
+            />
+        </div>
+
         <p
-            v-if="shown.length === 0"
+            v-if="emails.total === 0"
             class="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground"
         >
-            <template v-if="emails.length === 0">
+            <template v-if="!hasEmails">
                 No emails yet. Start one with New email.
+            </template>
+            <template v-else-if="search">
+                No emails match “{{ search }}”.
             </template>
             <template v-else>No emails here.</template>
         </p>
@@ -158,7 +185,7 @@ const statusVariant = (email: Email) =>
                 </thead>
                 <tbody>
                     <tr
-                        v-for="email in shown"
+                        v-for="email in emails.data"
                         :key="email.id ?? 0"
                         class="border-t hover:bg-muted/30"
                     >
@@ -191,5 +218,7 @@ const statusVariant = (email: Email) =>
                 </tbody>
             </table>
         </div>
+
+        <ListPagination :page="emails" label="Emails pages" />
     </div>
 </template>

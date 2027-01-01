@@ -3,8 +3,10 @@
 namespace App\Modules\ZoomRecordings\Models;
 
 use App\Models\Concerns\BelongsToTeam;
+use App\Models\Concerns\HasSearchText;
 use App\Storage\CongregationStorage;
 use App\Support\HebrewCalendar;
+use App\Support\Lists\ListSearch;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
@@ -44,7 +46,7 @@ use Illuminate\Support\Str;
  */
 class ZoomRecording extends Model
 {
-    use BelongsToTeam;
+    use BelongsToTeam, HasSearchText;
 
     protected $fillable = [
         'team_id',
@@ -81,6 +83,11 @@ class ZoomRecording extends Model
         'upload',
         'public_token',
     ];
+
+    protected function searchedColumns(): array
+    {
+        return ['team_id', 'title', 'service', 'speaker', 'torah_portion', 'recorded_at'];
+    }
 
     protected function casts(): array
     {
@@ -197,6 +204,12 @@ class ZoomRecording extends Model
         $date = $this->localDate();
 
         return $this->serviceLabel().($date ? ' - '.$date->format('M j, Y') : '');
+    }
+
+    /** What the Recordings page searches, with the service date as it is shown there. */
+    public function searchableText(): string
+    {
+        return ListSearch::text([$this->title, $this->serviceLabel(), $this->speaker, $this->torah_portion], $this->localDate());
     }
 
     public function directory(): string

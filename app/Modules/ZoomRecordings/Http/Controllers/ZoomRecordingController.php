@@ -10,6 +10,9 @@ use App\Modules\ZoomRecordings\Actions\UpdateRecording;
 use App\Modules\ZoomRecordings\Models\ZoomRecording;
 use App\Modules\ZoomRecordings\Models\ZoomRecordingSetting;
 use App\Storage\CongregationStorage;
+use App\Support\Lists\ListPage;
+use App\Support\Lists\ListSearch;
+use App\Support\Lists\ListSort;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -17,14 +20,34 @@ use Inertia\Response;
 
 class ZoomRecordingController extends Controller
 {
-    public function index(Team $current_team): Response
+    public function index(Request $request, Team $current_team): Response
     {
+        $recordings = fn () => ZoomRecording::query()->forTeam($current_team);
+        $search = ListSearch::fromRequest($request);
+        $found = fn () => $search->apply($recordings());
+        $archived = $request->query('view') === 'archived';
+
+        // On the current list, recordings without a publish date are waiting
+        // for someone, so they come before the published ones.
+        $sort = $archived
+            ? ListSort::fromRequest($request, ['archived_at' => 'last', 'recorded_at' => 'last', 'published_at' => 'last', 'created_at' => 'last'], '-archived_at')
+            : ListSort::fromRequest($request, ['recorded_at' => 'last', 'published_at' => 'first', 'created_at' => 'last'], '-recorded_at');
+
         return Inertia::render('zoom-recordings/Index', [
-            'recordings' => ZoomRecording::query()->forTeam($current_team)->with('team')->latest()->limit(100)->get()
-                ->map(fn (ZoomRecording $recording) => [
-                    ...$recording->withoutRelations()->toArray(),
-                    'preview_url' => $recording->previewUrl(),
-                ]),
+            'recordings' => fn () => ListPage::of($sort->apply(
+                $found()->with('team')->whereNull('archived_at', not: $archived),
+            ))->through(fn (ZoomRecording $recording) => [
+                ...$recording->withoutRelations()->toArray(),
+                'preview_url' => $recording->previewUrl(),
+            ]),
+            'view' => $archived ? 'archived' : 'current',
+            'sort' => $sort->value(),
+            'search' => $search->value(),
+            'counts' => fn () => [
+                'current' => $found()->whereNull('archived_at')->count(),
+                'archived' => $found()->whereNotNull('archived_at')->count(),
+            ],
+            'anyProcessing' => fn () => $recordings()->whereNotIn('status', [...ZoomRecording::FINISHED, 'failed'])->exists(),
             'publicBaseUrl' => $current_team->public_media_url,
             'timezone' => $current_team->localTimezone(),
             'defaultService' => ZoomRecording::DEFAULT_SERVICE,

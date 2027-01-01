@@ -3,8 +3,12 @@
 namespace App\Modules\Email\Models;
 
 use App\Models\Concerns\BelongsToTeam;
+use App\Models\Concerns\HasSearchText;
 use App\Models\Team;
+use App\Support\Lists\ListSearch;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -24,7 +28,7 @@ use Illuminate\Support\Str;
  */
 class EmailRecipient extends Model
 {
-    use BelongsToTeam;
+    use BelongsToTeam, HasSearchText;
 
     protected $fillable = [
         'team_id',
@@ -49,6 +53,38 @@ class EmailRecipient extends Model
         static::creating(function (EmailRecipient $recipient) {
             $recipient->unsubscribe_token ??= Str::random(64);
         });
+    }
+
+    protected function searchedColumns(): array
+    {
+        return ['email', 'name'];
+    }
+
+    /** Who a contact is, for lists of contacts and of emails sent to them. */
+    public function searchableText(): string
+    {
+        return ListSearch::text([$this->name, $this->email]);
+    }
+
+    /**
+     * Contacts a search finds: by words, or by what was typed anywhere in the
+     * name or address, so "smith" finds bobsmith@example.com.
+     *
+     * @param  Builder<EmailRecipient>  $query
+     */
+    #[Scope]
+    protected function matching(Builder $query, ListSearch $search): void
+    {
+        if ($search->value() === '') {
+            return;
+        }
+
+        // "!" escapes LIKE wildcards in both MySQL and SQLite.
+        $like = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search->value()).'%';
+
+        $query->where(fn (Builder $query) => $search->apply($query)
+            ->orWhereRaw("email_recipients.email like ? escape '!'", [$like])
+            ->orWhereRaw("email_recipients.name like ? escape '!'", [$like]));
     }
 
     /**

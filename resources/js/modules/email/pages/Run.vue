@@ -2,18 +2,30 @@
 import { Form, Head, Link, router, usePage } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
 import Heading from '@/components/Heading.vue';
+import ListPagination from '@/components/ListPagination.vue';
+import ListSearch from '@/components/ListSearch.vue';
+import ListSort from '@/components/ListSort.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { visitList } from '@/lib/list';
+import type { ListPage, SortOption } from '@/lib/list';
 import { runs as runsRoute } from '@/routes/email';
 import { edit as editTeam } from '@/routes/teams';
 import { cancel, resume, retry, show } from '@/routes/email/runs';
 import type { Team } from '@/types';
 import { formatDateTime, statusVariant } from '../format';
-import type { EmailDelivery, EmailRun } from '../types';
+import type { DeliveryStatus, EmailDelivery, EmailRun } from '../types';
 
 const props = defineProps<{
     run: EmailRun;
-    deliveries: EmailDelivery[];
+    deliveries: ListPage<EmailDelivery>;
+    sort: string;
+    search: string;
+    /** The only status shown, or null for all. */
+    status: DeliveryStatus | null;
+    counts: Record<DeliveryStatus, number>;
+    /** Failed emails to people still on the list; a bounced or suppressed address would fail again. */
+    retryable: number;
 }>();
 
 defineOptions({
@@ -35,45 +47,40 @@ const page = usePage();
 
 let teamSlug = computed(() => page.props.currentTeam?.slug ?? '');
 
-let counts = computed(() => {
-    const result = { pending: 0, sent: 0, bounced: 0, failed: 0, cancelled: 0 };
-
-    for (const delivery of props.deliveries) {
-        result[delivery.status]++;
-    }
-
-    return result;
-});
-
 let canCancel = computed(
     () =>
         ['scheduled', 'sending', 'paused'].includes(props.run.status) &&
-        counts.value.pending > 0,
-);
-
-// Only people still on the list are retried; a bounced or suppressed
-// address would fail again.
-let retryable = computed(
-    () =>
-        props.deliveries.filter(
-            (delivery) =>
-                delivery.status === 'failed' &&
-                delivery.recipient?.status === 'subscribed',
-        ).length,
+        props.counts.pending > 0,
 );
 
 let canRetry = computed(
     () =>
         !['cancelled', 'paused'].includes(props.run.status) &&
-        retryable.value > 0,
+        props.retryable > 0,
 );
+
+const sortOptions: SortOption[] = [
+    { value: 'scheduled_at', label: 'Scheduled', kind: 'date' },
+    { value: 'sent_at', label: 'Sent', kind: 'date' },
+];
+
+let hasDeliveries = computed(() =>
+    Object.values(props.counts).some((count) => count > 0),
+);
+
+// Refining a search replaces it, so Back leaves it in one step.
+const searchFor = (term: string) =>
+    visitList({ q: term || null }, { replace: props.search !== '' });
+
+const toggleStatus = (status: DeliveryStatus) =>
+    visitList({ status: props.status === status ? null : status });
 
 let cancelling = ref(false);
 
 const cancelRun = () => {
     if (
         !confirm(
-            `Cancel this run? ${counts.value.pending} pending emails will not be sent.`,
+            `Cancel this run? ${props.counts.pending} pending emails will not be sent.`,
         )
     ) {
         return;
@@ -159,18 +166,28 @@ const cancelRun = () => {
             </p>
         </div>
 
-        <dl class="grid grid-cols-2 gap-4 sm:grid-cols-4">
-            <div
-                v-for="(count, status) in counts"
-                :key="status"
-                class="rounded-lg border p-4"
+        <div
+            class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5"
+            role="group"
+            aria-label="Which deliveries to show"
+        >
+            <button
+                v-for="(count, name) in counts"
+                :key="name"
+                type="button"
+                class="rounded-lg border p-4 text-left outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 enabled:hover:bg-muted/30 aria-pressed:border-primary aria-pressed:bg-muted/50"
+                :aria-pressed="status === name"
+                :disabled="count === 0 && status !== name"
+                @click="toggleStatus(name)"
             >
-                <dt class="text-sm text-muted-foreground capitalize">
-                    {{ status }}
-                </dt>
-                <dd class="text-2xl font-semibold tabular-nums">{{ count }}</dd>
-            </div>
-        </dl>
+                <span class="block text-sm text-muted-foreground capitalize">
+                    {{ name }}
+                </span>
+                <span class="block text-2xl font-semibold tabular-nums">
+                    {{ count }}
+                </span>
+            </button>
+        </div>
 
         <details class="rounded-lg border p-4">
             <summary class="cursor-pointer text-sm font-medium">
@@ -181,14 +198,52 @@ const cancelRun = () => {
                 >{{ run.body }}</pre>
         </details>
 
-        <div class="space-y-4">
-            <Heading variant="small" title="Deliveries" />
+        <div id="deliveries" class="scroll-mt-4 space-y-4">
+            <Heading
+                variant="small"
+                :title="status ? `Deliveries: ${status}` : 'Deliveries'"
+            />
+
+            <div
+                v-if="hasDeliveries"
+                class="flex flex-wrap items-center justify-between gap-3"
+            >
+                <ListSearch
+                    :model-value="search"
+                    placeholder="Search name or email"
+                    class="h-8 w-64"
+                    @update:model-value="searchFor"
+                />
+                <div class="flex flex-wrap items-center gap-3">
+                    <Button
+                        v-if="status"
+                        variant="ghost"
+                        size="sm"
+                        @click="toggleStatus(status)"
+                    >
+                        Show all
+                    </Button>
+                    <ListSort
+                        :model-value="sort"
+                        :options="sortOptions"
+                        @update:model-value="
+                            (value) => visitList({ sort: value })
+                        "
+                    />
+                </div>
+            </div>
 
             <p
-                v-if="deliveries.length === 0"
+                v-if="deliveries.total === 0"
                 class="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground"
             >
-                This run had no subscribed recipients.
+                {{
+                    hasDeliveries
+                        ? search
+                            ? `No${status ? ` ${status}` : ''} deliveries match “${search}”.`
+                            : `No ${status} deliveries.`
+                        : 'This run had no subscribed recipients.'
+                }}
             </p>
 
             <div v-else class="overflow-x-auto rounded-lg border">
@@ -203,7 +258,7 @@ const cancelRun = () => {
                     </thead>
                     <tbody>
                         <tr
-                            v-for="delivery in deliveries"
+                            v-for="delivery in deliveries.data"
                             :key="delivery.id"
                             class="border-t align-top"
                         >
@@ -267,6 +322,12 @@ const cancelRun = () => {
                     </tbody>
                 </table>
             </div>
+
+            <ListPagination
+                :page="deliveries"
+                label="Deliveries pages"
+                list-id="deliveries"
+            />
         </div>
     </div>
 </template>

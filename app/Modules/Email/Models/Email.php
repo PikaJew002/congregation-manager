@@ -5,6 +5,8 @@ namespace App\Modules\Email\Models;
 use App\Models\Concerns\BelongsToTeam;
 use App\Models\Team;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -54,6 +56,22 @@ class Email extends Model
         'send_at',
     ];
 
+    /** The Sent page finds runs by their email's name as it is now. */
+    protected static function booted(): void
+    {
+        static::updated(function (Email $email) {
+            if ($email->wasChanged('name')) {
+                EmailRun::indexSearch(EmailRun::query()->where('email_id', $email->id)->with('email'));
+            }
+        });
+
+        // Before the delete, while the runs still say which email they are of.
+        static::deleting(function (Email $email) {
+            EmailRun::withoutTimestamps(fn () => EmailRun::query()->where('email_id', $email->id)->with('team')
+                ->eachById(fn (EmailRun $run) => $run->update(['email_id' => null])));
+        });
+    }
+
     protected function casts(): array
     {
         return [
@@ -61,6 +79,24 @@ class Email extends Model
             'send_days' => 'array',
             'send_at' => 'immutable_datetime',
         ];
+    }
+
+    /**
+     * Emails with every word typed somewhere in their name or subject.
+     *
+     * @param  Builder<Email>  $query
+     */
+    #[Scope]
+    protected function matching(Builder $query, string $typed): void
+    {
+        foreach (preg_split('/\s+/', trim($typed), -1, PREG_SPLIT_NO_EMPTY) ?: [] as $word) {
+            // "!" escapes LIKE wildcards in both MySQL and SQLite.
+            $like = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $word).'%';
+
+            $query->where(fn (Builder $query) => $query
+                ->whereRaw("emails.name like ? escape '!'", [$like])
+                ->orWhereRaw("emails.subject like ? escape '!'", [$like]));
+        }
     }
 
     /**

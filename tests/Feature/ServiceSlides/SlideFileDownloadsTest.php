@@ -50,7 +50,7 @@ class SlideFileDownloadsTest extends TestCase
 
         $this->actingAs($owner)
             ->get(route('service-slides.library', $team->slug))
-            ->assertInertia(fn (Assert $page) => $page->where('sources.0.has_original_file', fn ($value) => (bool) $value));
+            ->assertInertia(fn (Assert $page) => $page->where('sources.data.0.has_original_file', fn ($value) => (bool) $value));
     }
 
     public function test_the_library_download_refuses_other_teams_missing_files_and_unknown_choices(): void

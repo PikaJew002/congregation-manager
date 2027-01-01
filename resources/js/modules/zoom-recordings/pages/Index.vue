@@ -10,11 +10,16 @@ import {
 } from '@lucide/vue';
 import { computed, onUnmounted, ref, watch } from 'vue';
 import Heading from '@/components/Heading.vue';
+import ListPagination from '@/components/ListPagination.vue';
+import ListSearch from '@/components/ListSearch.vue';
+import ListSort from '@/components/ListSort.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatDateTime } from '@/lib/format';
+import { visitList } from '@/lib/list';
+import type { ListPage, SortOption } from '@/lib/list';
 import {
     index,
     publish,
@@ -25,10 +30,17 @@ import {
 import type { Team } from '@/types';
 import DeleteRecordingModal from '../components/DeleteRecordingModal.vue';
 import UploadRecordingDialog from '../components/UploadRecordingDialog.vue';
+import { recordingListProps } from '../types';
 import type { RecordingStatus, RecordingStep, ZoomRecording } from '../types';
 
 const props = defineProps<{
-    recordings: ZoomRecording[];
+    recordings: ListPage<ZoomRecording>;
+    view: 'current' | 'archived';
+    sort: string;
+    search: string;
+    /** How many there are in each view, of those the search finds. */
+    counts: { current: number; archived: number };
+    anyProcessing: boolean;
     publicBaseUrl: string | null;
     timezone: string;
     defaultService: string;
@@ -88,39 +100,34 @@ const processingStatuses: RecordingStatus[] = [
 
 let teamSlug = computed(() => page.props.currentTeam?.slug ?? '');
 
+const sortOptions: SortOption[] = [
+    { value: 'recorded_at', label: 'Service date', kind: 'date' },
+    { value: 'published_at', label: 'Publish date', kind: 'date' },
+    { value: 'created_at', label: 'Date added', kind: 'date' },
+];
+
 // Archived recordings are kept in storage but left out of the website feed.
 // They get their own view, newest archived first.
-let view = ref<'current' | 'archived'>(
-    new URLSearchParams(window.location.search).get('view') === 'archived'
-        ? 'archived'
-        : 'current',
-);
-let currentRecordings = computed(() =>
-    props.recordings.filter((r) => r.archived_at === null),
-);
-let archivedRecordings = computed(() =>
-    props.recordings
-        .filter((r) => r.archived_at !== null)
-        .sort((a, b) =>
-            (b.archived_at ?? '').localeCompare(a.archived_at ?? ''),
-        ),
-);
-let shownRecordings = computed(() =>
-    view.value === 'archived'
-        ? archivedRecordings.value
-        : currentRecordings.value,
+let shownSortOptions = computed<SortOption[]>(() =>
+    props.view === 'archived'
+        ? [
+              { value: 'archived_at', label: 'Date archived', kind: 'date' },
+              ...sortOptions,
+          ]
+        : sortOptions,
 );
 
-const showView = (next: 'current' | 'archived') => {
-    view.value = next;
-    const url = new URL(window.location.href);
-    if (next === 'archived') {
-        url.searchParams.set('view', 'archived');
-    } else {
-        url.searchParams.delete('view');
-    }
-    window.history.replaceState(window.history.state, '', url);
-};
+// Each view has its own default order.
+const showView = (next: 'current' | 'archived') =>
+    visitList({ view: next === 'archived' ? next : null, sort: null });
+
+// Refining a search replaces it, so Back leaves it in one step.
+const searchFor = (term: string) =>
+    visitList({ q: term || null }, { replace: props.search !== '' });
+
+let hasRecordings = computed(
+    () => props.counts.current + props.counts.archived > 0,
+);
 
 let deleting = ref<ZoomRecording | null>(null);
 let deleteOpen = ref(false);
@@ -164,13 +171,19 @@ const details = (recording: ZoomRecording) =>
         .filter(Boolean)
         .join(' · ');
 
-let anyProcessing = computed(() =>
-    props.recordings.some((r) => processingStatuses.includes(r.status)),
-);
-
 let pollTimer: ReturnType<typeof setInterval> | null = null;
+let cancelRefresh: (() => void) | null = null;
+
+const refresh = () =>
+    router.reload({
+        only: recordingListProps,
+        onCancelToken: (token) => (cancelRefresh = token.cancel),
+        onFinish: () => (cancelRefresh = null),
+    });
 
 const stopPolling = () => {
+    cancelRefresh?.();
+
     if (pollTimer) {
         clearInterval(pollTimer);
         pollTimer = null;
@@ -178,18 +191,21 @@ const stopPolling = () => {
 };
 
 watch(
-    anyProcessing,
+    () => props.anyProcessing,
     (processing) => {
         stopPolling();
 
         if (processing) {
-            pollTimer = setInterval(
-                () => router.reload({ only: ['recordings'] }),
-                10000,
-            );
+            pollTimer = setInterval(refresh, 10000);
         }
     },
     { immediate: true },
+);
+
+// A refresh still on its way is for the order or page just left.
+watch(
+    () => page.url,
+    () => cancelRefresh?.(),
 );
 
 onUnmounted(stopPolling);
@@ -304,31 +320,49 @@ const retryRecording = (recording: ZoomRecording) => {
         />
 
         <div
-            v-if="recordings.length > 0"
-            class="flex gap-2"
-            role="group"
-            aria-label="Which recordings to show"
+            v-if="hasRecordings || search"
+            class="flex flex-wrap items-center justify-between gap-3"
         >
-            <Button
-                size="sm"
-                :variant="view === 'current' ? 'default' : 'outline'"
-                :aria-pressed="view === 'current'"
-                @click="showView('current')"
+            <div
+                class="flex gap-2"
+                role="group"
+                aria-label="Which recordings to show"
             >
-                Recordings ({{ currentRecordings.length }})
-            </Button>
-            <Button
-                size="sm"
-                :variant="view === 'archived' ? 'default' : 'outline'"
-                :aria-pressed="view === 'archived'"
-                @click="showView('archived')"
-            >
-                Archived ({{ archivedRecordings.length }})
-            </Button>
+                <Button
+                    size="sm"
+                    :variant="view === 'current' ? 'default' : 'outline'"
+                    :aria-pressed="view === 'current'"
+                    @click="showView('current')"
+                >
+                    Recordings ({{ counts.current }})
+                </Button>
+                <Button
+                    size="sm"
+                    :variant="view === 'archived' ? 'default' : 'outline'"
+                    :aria-pressed="view === 'archived'"
+                    @click="showView('archived')"
+                >
+                    Archived ({{ counts.archived }})
+                </Button>
+            </div>
+            <div class="flex flex-wrap items-center gap-3">
+                <ListSearch
+                    :model-value="search"
+                    placeholder="Search title, speaker or date"
+                    class="h-8 w-64"
+                    @update:model-value="searchFor"
+                />
+                <ListSort
+                    v-if="recordings.total > 1 || search"
+                    :model-value="sort"
+                    :options="shownSortOptions"
+                    @update:model-value="(value) => visitList({ sort: value })"
+                />
+            </div>
         </div>
 
         <div
-            v-if="recordings.length === 0"
+            v-if="!hasRecordings && !search"
             class="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground"
         >
             No recordings yet. Once the Zoom webhook is set up in
@@ -341,24 +375,26 @@ const retryRecording = (recording: ZoomRecording) => {
         </div>
 
         <div
-            v-else-if="shownRecordings.length === 0"
+            v-else-if="recordings.data.length === 0"
             class="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground"
         >
             {{
-                view === 'archived'
-                    ? 'No archived recordings. Archiving takes a recording off the website but keeps its files.'
-                    : 'Every recording is archived.'
+                search
+                    ? `No ${view === 'archived' ? 'archived ' : ''}recordings match “${search}”.`
+                    : view === 'archived'
+                      ? 'No archived recordings. Archiving takes a recording off the website but keeps its files.'
+                      : 'Every recording is archived.'
             }}
         </div>
 
         <div v-else class="space-y-3">
             <div
-                v-for="recording in shownRecordings"
+                v-for="recording in recordings.data"
                 :key="recording.id"
                 class="rounded-lg border p-4"
             >
                 <div class="flex flex-wrap items-start justify-between gap-4">
-                    <div class="min-w-0 flex-1 space-y-1">
+                    <div class="min-w-0 flex-1 basis-64 space-y-1">
                         <form
                             v-if="editingId === recording.id"
                             class="grid max-w-xl gap-3"
@@ -445,6 +481,10 @@ const retryRecording = (recording: ZoomRecording) => {
                             {{ formatDateTime(recording.recorded_at) }}
                             <template v-if="recording.duration_minutes">
                                 · {{ recording.duration_minutes }} min
+                            </template>
+                            <template v-if="recording.published_at">
+                                · Published
+                                {{ formatDateTime(recording.published_at) }}
                             </template>
                             <template v-if="recording.archived_at">
                                 · Archived
@@ -588,6 +628,8 @@ const retryRecording = (recording: ZoomRecording) => {
                 </div>
             </div>
         </div>
+
+        <ListPagination :page="recordings" label="Recordings pages" />
 
         <DeleteRecordingModal v-model:open="deleteOpen" :recording="deleting" />
     </div>

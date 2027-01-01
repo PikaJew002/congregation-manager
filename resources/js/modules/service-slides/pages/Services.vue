@@ -4,19 +4,26 @@ import { computed, ref } from 'vue';
 import { toast } from 'vue-sonner';
 import Heading from '@/components/Heading.vue';
 import InputError from '@/components/InputError.vue';
+import ListPagination from '@/components/ListPagination.vue';
+import ListSearch from '@/components/ListSearch.vue';
+import ListSort from '@/components/ListSort.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatDate } from '@/lib/format';
+import { visitList } from '@/lib/list';
+import type { ListPage, SortOption } from '@/lib/list';
 import { services as servicesRoute } from '@/routes/service-slides';
 import { importMethod, show, store } from '@/routes/service-slides/services';
 import type { Team } from '@/types';
 import type { ServiceSummary, SlideTemplate } from '../types';
 
 const props = defineProps<{
-    services: ServiceSummary[];
+    services: ListPage<ServiceSummary>;
+    sort: string;
+    search: string;
     templates: Array<Pick<SlideTemplate, 'id' | 'name' | 'default_kind'>>;
 }>();
 
@@ -39,6 +46,15 @@ let selectedTemplates = ref<number[]>(
 );
 let csv = ref('');
 let importOpen = ref(false);
+
+const sortOptions: SortOption[] = [
+    { value: 'service_date', label: 'Service date', kind: 'date' },
+    { value: 'title', label: 'Title', kind: 'text' },
+];
+
+// Refining a search replaces it, so Back leaves it in one step.
+const searchFor = (term: string) =>
+    visitList({ q: term || null }, { replace: props.search !== '' });
 
 const statusVariant = (
     status: string,
@@ -194,16 +210,38 @@ const onImportSuccess = () => {
             </Form>
         </div>
 
-        <div class="space-y-3">
+        <div id="services" class="scroll-mt-4 space-y-3">
+            <div
+                v-if="services.total > 0 || search"
+                class="flex flex-wrap items-center justify-between gap-3"
+            >
+                <ListSearch
+                    :model-value="search"
+                    placeholder="Search title or date"
+                    class="h-8 w-64"
+                    @update:model-value="searchFor"
+                />
+                <ListSort
+                    v-if="services.total > 1 || search"
+                    :model-value="sort"
+                    :options="sortOptions"
+                    @update:model-value="(value) => visitList({ sort: value })"
+                />
+            </div>
+
             <p
-                v-if="services.length === 0"
+                v-if="services.total === 0"
                 class="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground"
             >
-                No services yet.
+                {{
+                    search
+                        ? `No services match “${search}”.`
+                        : 'No services yet.'
+                }}
             </p>
 
             <Link
-                v-for="service in services"
+                v-for="service in services.data"
                 :key="service.id"
                 :href="show([teamSlug, service.id])"
                 class="block rounded-lg border p-4 hover:bg-muted/30"
@@ -235,6 +273,12 @@ const onImportSuccess = () => {
                     </div>
                 </div>
             </Link>
+
+            <ListPagination
+                :page="services"
+                label="Services pages"
+                list-id="services"
+            />
         </div>
     </div>
 </template>

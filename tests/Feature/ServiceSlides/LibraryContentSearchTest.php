@@ -41,9 +41,9 @@ class LibraryContentSearchTest extends TestCase
         $this->actingAs($owner)
             ->get(route('service-slides.library', $team->slug))
             ->assertInertia(fn (Assert $page) => $page
-                ->where('sources.0.title', 'Blessed Be Your Name')
-                ->missing('sources.0.slide_text')
-                ->missing('sources.0.search_text'));
+                ->where('sources.data.0.title', 'Blessed Be Your Name')
+                ->missing('sources.data.0.slide_text')
+                ->missing('sources.data.0.search_text'));
     }
 
     public function test_powerpoint_text_is_searchable_and_speaker_notes_are_not(): void

@@ -378,12 +378,18 @@ class ServiceSlidesTest extends TestCase
             ->get(route('service-slides.history', $team))
             ->assertOk()
             ->assertInertia(fn ($page) => $page
-                ->where('items.0.title', 'Kumi Ori')
-                ->where('items.0.count', 1)
-                ->has('services', 1)
-                ->has('services.0.decks', 1)
-                ->where('services.0.decks.0.name', 'Music')
-                ->missing('services.0.decks.1'));
+                ->where('items.data.0.title', 'Kumi Ori')
+                ->where('items.data.0.count', 1)
+                ->where('services', null));
+
+        $this->actingAs($owner)
+            ->get(route('service-slides.history', [$team, 'view' => 'dates']))
+            ->assertInertia(fn ($page) => $page
+                ->where('items', null)
+                ->has('services.data', 1)
+                ->has('services.data.0.decks', 1)
+                ->where('services.data.0.decks.0.name', 'Music')
+                ->missing('services.data.0.decks.1'));
     }
 
     public function test_members_without_a_grant_cannot_open_the_library(): void

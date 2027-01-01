@@ -4,6 +4,8 @@ namespace App\Modules\ServiceSlides\Support;
 
 use App\Models\Team;
 use App\Modules\ServiceSlides\Models\SlideSource;
+use App\Support\SearchText;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Finds library items by title, alias, or the words on their slides. Title matches rank first, then aliases, then
@@ -21,6 +23,9 @@ class LibrarySearch
     private const MATCHES = ['title', 'alias', 'content'];
 
     private const EXCERPT_LENGTH = 120;
+
+    /** Shorter searches on the library page leave slide text out: nearly every item would match. */
+    private const MIN_SLIDE_TEXT_LENGTH = 3;
 
     /**
      * @param  array{rank: int, title: string, id: int}|null  $after
@@ -120,6 +125,56 @@ class LibrarySearch
             'last' => $last ? ['rank' => (int) $last->getAttribute('match_rank'), 'title' => $last->title, 'id' => $last->id] : null,
             'more' => $more,
         ];
+    }
+
+    /**
+     * Keeps the items the library page should list for a search: by title, alias or author, or by the words on their
+     * slides. Adds found_by_slides, 1 for those found only by their slides and 0 for the rest.
+     *
+     * @param  Builder<SlideSource>  $query
+     * @return Builder<SlideSource>
+     */
+    public function filter(Builder $query, string $typed): Builder
+    {
+        $typed = trim($typed);
+        if ($typed === '') {
+            return $query->selectRaw('0 as found_by_slides');
+        }
+
+        $like = '%'.$this->escapeLike($typed).'%';
+        $named = "(slide_sources.title like ? escape '!' or coalesce(slide_sources.author, '') like ? escape '!' or exists (select 1 from slide_source_aliases where slide_source_aliases.slide_source_id = slide_sources.id and slide_source_aliases.alias like ? escape '!'))";
+        $words = mb_strlen($typed) < self::MIN_SLIDE_TEXT_LENGTH ? [] : SearchText::words($typed);
+
+        return $query
+            ->selectRaw("case when {$named} then 0 else 1 end as found_by_slides", [$like, $like, $like])
+            ->where(fn (Builder $query) => $query
+                ->whereRaw($named, [$like, $like, $like])
+                ->when($words !== [], fn (Builder $query) => $query->orWhere(function (Builder $query) use ($words) {
+                    foreach ($words as $word) {
+                        $query->where('slide_sources.search_text', 'like', '%'.$word.'%');
+                    }
+                })));
+    }
+
+    /**
+     * Where each of these items' slides best match a search, by item id.
+     *
+     * @param  list<int>  $ids
+     * @return array<int, array{slide: int, excerpt: string}>
+     */
+    public function slideMatches(array $ids, string $typed): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+
+        $words = SearchText::words($typed);
+        $phrase = SearchText::normalize($typed);
+
+        return SlideSource::query()->whereKey($ids)->get(['id', 'slide_text'])
+            ->mapWithKeys(fn (SlideSource $source) => [$source->id => $this->bestSlide($source->slide_text ?? [], $words, $phrase)])
+            ->filter()
+            ->all();
     }
 
     /**
